@@ -22,6 +22,7 @@ import jax
 import jax.numpy as jnp
 import numpy as np
 import numpy.typing as npt
+import rustworkx as rx
 import scipy.sparse as sp
 from beartype.vale import Is
 from jaxtyping import Float as jtFloat
@@ -648,11 +649,13 @@ class DerivativeSolver:
     ) -> None:
         r"""Constructor for the derivative solver.
 
-        Initializes the causality-inspired permutation matrix $\mathbf{P}$, and afterwards the
-        permuted system matrix $\bar{\mathbf{A}}$, which is triangular.
+        Initializes the causality-inspired permutation matrix $\mathbf{P}$ from a topological
+        order of the dependency graph of $\mathbf{G}_u$, and afterwards the permuted system matrix
+        $\bar{\mathbf{A}}$, which is triangular.
 
         Args:
-            solution (jax.Array | npt.NDArray): Obtained solution of the Eikonal equation.
+            solution (jax.Array | npt.NDArray): Obtained solution of the Eikonal equation; only its
+                size is used, the ordering follows from the dependencies in $\mathbf{G}_u$.
             sparse_partial_update_solution (scipy.sparray): Sparse matrix
                 representing $\mathbf{G}_u$. Any SciPy sparse format is accepted as long
                 as it supports conversion to CSC via ``.tocsc()`` (e.g. ``coo_array``,
@@ -660,10 +663,16 @@ class DerivativeSolver:
                 CSC internally.
         """
         num_points = solution.size
-        solution = np.array(solution, dtype=np.float32)
-        self._sparse_permutation_matrix = self._assemble_permutation_matrix(solution)
+        self._sparse_permutation_matrix = self._assemble_permutation_matrix(
+            sparse_partial_update_solution, num_points
+        )
         self._sparse_system_matrix = self._assemble_system_matrix(
             sparse_partial_update_solution, num_points
+        )
+        # Block triangular with unit diagonal: the natural order and diagonal pivots give a
+        # factorization without fill-in beyond the (tiny) diagonal blocks
+        self._factorization = sp.linalg.splu(
+            self._sparse_system_matrix.tocsc(), permc_spec="NATURAL", diag_pivot_thresh=0.0
         )
 
     # ----------------------------------------------------------------------------------------------
@@ -688,26 +697,75 @@ class DerivativeSolver:
             np.ndarray: Solution of the linear system solve, corresponding to the adjoint in an
                 optimization context.
         """
-        right_hand_side = np.array(right_hand_side, dtype=np.float32)
+        right_hand_side = np.array(right_hand_side, dtype=np.float64)
         permutated_right_hand_side = self._sparse_permutation_matrix @ right_hand_side
-        permutated_solution = sp.linalg.spsolve_triangular(
-            self._sparse_system_matrix, permutated_right_hand_side, lower=False, unit_diagonal=True
-        )
+        permutated_solution = self._factorization.solve(permutated_right_hand_side)
         solution = self._sparse_permutation_matrix.T @ permutated_solution
 
         return solution
 
     # ----------------------------------------------------------------------------------------------
+    def solve_forward(
+        self, right_hand_side: jtFloat[jax.Array | npt.NDArray, "num_vertices"]
+    ) -> jtFloat[npt.NDArray, "num_vertices"]:
+        r"""Solve $(\mathbf{I} - \mathbf{G}_u)\mathbf{x} = \mathbf{b}$, the tangent (JVP) system.
+
+        This is the transposed system of [`solve`][eikonax.derivator.DerivativeSolver.solve], with
+        the same factorization: $\mathbf{x} = \mathbf{P}^T\bar{\mathbf{A}}^{-T}\mathbf{P}\mathbf{b}$.
+
+        Args:
+            right_hand_side (jax.Array | npt.NDArray): RHS for the linear system solve
+
+        Returns:
+            np.ndarray: Solution $\mathbf{x}$, e.g. the Jacobian-vector product for
+                $\mathbf{b} = \mathbf{G}_m\hat{\mathbf{m}}$.
+        """
+        right_hand_side = np.array(right_hand_side, dtype=np.float64)
+        permutated_solution = self._factorization.solve(
+            self._sparse_permutation_matrix @ right_hand_side, trans="T"
+        )
+        return self._sparse_permutation_matrix.T @ permutated_solution
+
+    # ----------------------------------------------------------------------------------------------
     def _assemble_permutation_matrix(
-        self, solution: jtFloat[npt.NDArray, "num_vertices"]
+        self, sparse_partial_update_solution: sp.sparray, num_points: int
     ) -> sp.csc_matrix:
-        r"""Construct permutation matrix $\mathbf{P}$ for index ordering."""
-        num_points = solution.size
-        permutation_row_inds = np.arange(solution.size)
-        permutation_col_inds = np.argsort(solution)
-        permutation_values = np.ones(solution.size)
+        r"""Construct permutation matrix $\mathbf{P}$ from the dependency graph of $\mathbf{G}_u$.
+
+        Entry $(G_u)_{ij} \neq 0$ means that vertex $i$ is updated from vertex $j$. Vertices are
+        ordered topologically with respect to the strongly connected components of this graph, so
+        that $\mathbf{P}\mathbf{G}_u\mathbf{P}^T$ is block lower triangular. Components are almost
+        always single vertices; then the matrix is strictly lower triangular. Sorting the vertices
+        by their solution value is *not* equivalent: on triangles that are obtuse in the metric of
+        the tensor field, the minimizing update of a triangle can use a vertex with a larger value
+        than the updated one. Two vertices can even update each other, which gives a component of
+        two vertices (a cycle); $\mathbf{I} - \mathbf{G}_u$ is regular nevertheless.
+        """
+        coo = sparse_partial_update_solution.tocoo()
+        structural = coo.data != 0
+        sources = coo.col[structural].astype(np.int64)  # vertex used by the update
+        targets = coo.row[structural].astype(np.int64)  # vertex that is updated
+        graph = rx.PyDiGraph(check_cycle=False, multigraph=False)
+        graph.add_nodes_from(range(num_points))
+        graph.add_edges_from_no_data(list(zip(sources.tolist(), targets.tolist(), strict=True)))
+        component_of = np.empty(num_points, dtype=np.int64)
+        components = rx.strongly_connected_components(graph)
+        for index, component in enumerate(components):
+            component_of[list(component)] = index
+        condensed = rx.PyDiGraph(check_cycle=False, multigraph=False)
+        condensed.add_nodes_from(range(len(components)))
+        crossing = component_of[sources] != component_of[targets]
+        pairs = np.unique(
+            np.stack((component_of[sources][crossing], component_of[targets][crossing])), axis=1
+        )
+        condensed.add_edges_from_no_data(list(zip(pairs[0].tolist(), pairs[1].tolist(), strict=True)))
+        component_rank = np.empty(len(components), dtype=np.int64)
+        component_rank[np.asarray(rx.topological_sort(condensed), dtype=np.int64)] = np.arange(
+            len(components)
+        )
+        order = np.argsort(component_rank[component_of], kind="stable")
         sparse_permutation_matrix = sp.csc_matrix(
-            (permutation_values, (permutation_row_inds, permutation_col_inds)),
+            (np.ones(num_points), (np.arange(num_points), order)),
             shape=(num_points, num_points),
         )
 
