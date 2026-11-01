@@ -710,8 +710,9 @@ class DerivativeSolver:
     ) -> jtFloat[npt.NDArray, "num_vertices"]:
         r"""Solve $(\mathbf{I} - \mathbf{G}_u)\mathbf{x} = \mathbf{b}$, the tangent (JVP) system.
 
-        This is the transposed system of [`solve`][eikonax.derivator.DerivativeSolver.solve], with
-        the same factorization: $\mathbf{x} = \mathbf{P}^T\bar{\mathbf{A}}^{-T}\mathbf{P}\mathbf{b}$.
+        This is the transposed system of [`solve`][eikonax.derivator.DerivativeSolver.solve],
+        with the same factorization:
+        $\mathbf{x} = \mathbf{P}^T\bar{\mathbf{A}}^{-T}\mathbf{P}\mathbf{b}$.
 
         Args:
             right_hand_side (jax.Array | npt.NDArray): RHS for the linear system solve
@@ -765,10 +766,10 @@ class DerivativeSolver:
     @staticmethod
     def _order_by_components(
         components: list[list[int]],
-        sources: npt.NDArray[np.int64],
-        targets: npt.NDArray[np.int64],
+        sources: jtInt[npt.NDArray, "num_edges"],
+        targets: jtInt[npt.NDArray, "num_edges"],
         num_points: int,
-    ) -> npt.NDArray[np.int64]:
+    ) -> jtInt[npt.NDArray, "num_vertices"]:
         """Order the vertices topologically by their strongly connected components."""
         sizes = np.fromiter((len(component) for component in components), dtype=np.int64)
         members = np.fromiter(
