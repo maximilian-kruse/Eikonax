@@ -748,28 +748,51 @@ class DerivativeSolver:
         graph = rx.PyDiGraph(check_cycle=False, multigraph=False)
         graph.add_nodes_from(range(num_points))
         graph.add_edges_from_no_data(list(zip(sources.tolist(), targets.tolist(), strict=True)))
-        component_of = np.empty(num_points, dtype=np.int64)
         components = rx.strongly_connected_components(graph)
-        for index, component in enumerate(components):
-            component_of[list(component)] = index
-        condensed = rx.PyDiGraph(check_cycle=False, multigraph=False)
-        condensed.add_nodes_from(range(len(components)))
-        crossing = component_of[sources] != component_of[targets]
-        pairs = np.unique(
-            np.stack((component_of[sources][crossing], component_of[targets][crossing])), axis=1
-        )
-        condensed.add_edges_from_no_data(list(zip(pairs[0].tolist(), pairs[1].tolist(), strict=True)))
-        component_rank = np.empty(len(components), dtype=np.int64)
-        component_rank[np.asarray(rx.topological_sort(condensed), dtype=np.int64)] = np.arange(
-            len(components)
-        )
-        order = np.argsort(component_rank[component_of], kind="stable")
+        if len(components) == num_points:
+            # Acyclic dependencies: every component is a single vertex
+            order = np.asarray(rx.topological_sort(graph), dtype=np.int64)
+        else:
+            order = self._order_by_components(components, sources, targets, num_points)
         sparse_permutation_matrix = sp.csc_matrix(
             (np.ones(num_points), (np.arange(num_points), order)),
             shape=(num_points, num_points),
         )
 
         return sparse_permutation_matrix
+
+    # ----------------------------------------------------------------------------------------------
+    @staticmethod
+    def _order_by_components(
+        components: list[list[int]],
+        sources: npt.NDArray[np.int64],
+        targets: npt.NDArray[np.int64],
+        num_points: int,
+    ) -> npt.NDArray[np.int64]:
+        """Order the vertices topologically by their strongly connected components."""
+        sizes = np.fromiter((len(component) for component in components), dtype=np.int64)
+        members = np.fromiter(
+            (vertex for component in components for vertex in component), dtype=np.int64
+        )
+        component_of = np.empty(num_points, dtype=np.int64)
+        component_of[members] = np.repeat(np.arange(len(components)), sizes)
+        crossing = component_of[sources] != component_of[targets]
+        condensed = rx.PyDiGraph(check_cycle=False, multigraph=False)
+        condensed.add_nodes_from(range(len(components)))
+        condensed.add_edges_from_no_data(
+            list(
+                zip(
+                    component_of[sources][crossing].tolist(),
+                    component_of[targets][crossing].tolist(),
+                    strict=True,
+                )
+            )
+        )
+        component_rank = np.empty(len(components), dtype=np.int64)
+        component_rank[np.asarray(rx.topological_sort(condensed), dtype=np.int64)] = np.arange(
+            len(components)
+        )
+        return np.argsort(component_rank[component_of], kind="stable")
 
     # ----------------------------------------------------------------------------------------------
     def _assemble_system_matrix(
