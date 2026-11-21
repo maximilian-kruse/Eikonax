@@ -124,10 +124,10 @@ def create_test_mesh(
                 f"Lower domain bound ({mesh_bounds[0]}) must be less than upper bound"
                 f"({mesh_bounds[1]})"
             )
-    mesh_points_x = np.linspace(*mesh_bounds, num_points_x)
-    mesh_points_y = np.linspace(*mesh_bounds, num_points_y)
+    mesh_points_x = np.linspace(*mesh_bounds_x, num_points_x)
+    mesh_points_y = np.linspace(*mesh_bounds_y, num_points_y)
     mesh_points = np.column_stack(
-        (np.repeat(mesh_points_x, num_points_x), np.tile(mesh_points_y, num_points_y))
+        (np.repeat(mesh_points_x, num_points_y), np.tile(mesh_points_y, num_points_x))
     )
     triangulation = Delaunay(mesh_points)
     return triangulation.points, triangulation.simplices

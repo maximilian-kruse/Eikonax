@@ -227,7 +227,7 @@ class Solver(eqx.Module):
             case "nonjitted_while":
                 run_function = self._run_nonjitted_while_loop
             case _:
-                raise ValueError(f"Invalid loop type: {self._.loop_type}")
+                raise ValueError(f"Invalid loop type: {self._loop_type}")
 
         solution_vector, num_iterations, tolerance = run_function(initial_guess, tensor_field)
         assert solution_vector.shape[0] == self._vertices.shape[0], (
