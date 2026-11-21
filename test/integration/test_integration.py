@@ -176,3 +176,41 @@ def test_derivative_solver_vs_finite_differences(setup_derivative_solve_checks):
     )
     error = np.linalg.norm(finite_diff_jacobian - eikonax_jacobian)
     assert error < 2e-3
+
+
+# --------------------------------------------------------------------------------------------------
+@pytest.mark.slow
+def test_derivative_solver_jvp_vs_vjp_and_finite_differences(setup_derivative_solve_checks):
+    (
+        parameter_vector,
+        _,
+        tensor_field,
+        eikonal_solver,
+        derivative_solver,
+        partial_derivative_parameter,
+    ) = setup_derivative_solve_checks
+    num_vertices = derivative_solver.sparse_permutation_matrix.shape[0]
+    rng = np.random.default_rng(seed=1)
+    direction = rng.standard_normal(parameter_vector.size)
+    cotangent = rng.standard_normal(num_vertices)
+
+    # JVP: J @ direction = (I - G_u)^{-1} G_m @ direction
+    jvp = derivative_solver.solve_forward(partial_derivative_parameter @ direction)
+    # VJP: J^T @ cotangent = G_m^T (I - G_u)^{-T} cotangent
+    vjp = partial_derivative_parameter.T @ derivative_solver.solve(cotangent)
+
+    # Consistency: <cotangent, J direction> == <J^T cotangent, direction>
+    np.testing.assert_allclose(cotangent @ jvp, vjp @ direction, rtol=1e-10)
+
+    # Full Jacobian from VJPs (rows) must reproduce the JVP
+    jacobian = derivator.compute_eikonax_jacobian(derivative_solver, partial_derivative_parameter)
+    np.testing.assert_allclose(jacobian @ direction, jvp, rtol=1e-8, atol=1e-10)
+
+    # Central finite-difference directional derivative of the forward solver
+    step = 1e-4
+    values = []
+    for sign in (1.0, -1.0):
+        perturbed = tensor_field.assemble_field(parameter_vector + sign * step * direction)
+        values.append(np.array(eikonal_solver.run(perturbed).values))
+    fd_jvp = (values[0] - values[1]) / (2 * step)
+    assert np.linalg.norm(fd_jvp - jvp) < 2e-3 * max(1.0, np.linalg.norm(jvp))
