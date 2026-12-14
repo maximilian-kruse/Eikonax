@@ -9,6 +9,7 @@ from eikonax import (
     derivator,
     finitediff,
     linalg,
+    loops,
     preprocessing,
     solver,
     tensorfield,
@@ -36,7 +37,7 @@ def test_compute_partial_derivatives(setup_analytical_partial_derivative_tests, 
         simplex_tensor=tensor_on_simplex,
     )
     solver_data = solver.SolverData(
-        loop_type="jitted_for", max_value=1000, update_rule=update_rule, max_num_iterations=1
+        loop=loops.JittedForLoop(max_num_iterations=1), max_value=1000, update_rule=update_rule
     )
     eikonax_solver = solver.Solver(mesh_data, solver_data, initial_sites)
     eikonax_derivator = derivator.PartialDerivator(eikonax_solver)
@@ -237,11 +238,9 @@ def test_soft_update_partial_derivatives_include_update_parameter_sensitivity(or
     )
     update_rule = corefunctions.SoftUpdateRule(order=order, cutoff=1)
     solver_data = solver.SolverData(
-        loop_type="jitted_while",
+        loop=loops.JittedWhileLoop(max_num_iterations=1000, tolerance=1e-8),
         max_value=1000,
         update_rule=update_rule,
-        max_num_iterations=1000,
-        tolerance=1e-8,
     )
     eikonax_solver = solver.Solver(mesh_data, solver_data, initial_sites)
     solution = eikonax_solver.run(tensor_field).values

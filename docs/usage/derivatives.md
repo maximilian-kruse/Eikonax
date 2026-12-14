@@ -86,12 +86,10 @@ tensor_field_instance = tensor_field_object.assemble_field(parameter_vector)
 We now have all components to conduct a forward solver run with Eikonax, analogously to the one
 described in the [Forward Solver](./solve.md) tutorial.
 ```py
-from eikonax import solver
+from eikonax import loops, solver
 
 solver_data = solver.SolverData(
-    tolerance=1e-8,
-    max_num_iterations=1000,
-    loop_type="jitted_while",
+    loop=loops.JittedWhileLoop(max_num_iterations=1000, tolerance=1e-8),
     max_value=1000,
     update_rule=corefunctions.SoftUpdateRule(order=10, cutoff=0.01),
 )

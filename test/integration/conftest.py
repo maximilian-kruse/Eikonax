@@ -7,7 +7,7 @@ import numpy as np
 import pytest
 from scipy.spatial import Delaunay
 
-from eikonax import corefunctions, derivator, linalg, preprocessing, solver, tensorfield
+from eikonax import corefunctions, derivator, linalg, loops, preprocessing, solver, tensorfield
 
 if TYPE_CHECKING:
     import scipy.sparse as sp
@@ -210,12 +210,9 @@ def _derivative_setup(case_name: str, parameter_seed: int = 0) -> DerivativeSetu
         else corefunctions.HardUpdateRule()
     )
     solver_data = solver.SolverData(
-        tolerance=1e-8,
-        max_num_iterations=1000,
-        loop_type="jitted_while",
+        loop=loops.JittedWhileLoop(max_num_iterations=1000, tolerance=1e-8),
         max_value=1000,
         update_rule=update_rule,
-        log_interval=1,
     )
     mesh_data = preprocessing.MeshData(vertices=vertices, simplices=simplices)
     initial_sites = preprocessing.InitialSites(*case.initial_sites)

@@ -3,7 +3,7 @@ import numpy as np
 import pytest
 import scipy.sparse as sp
 
-from eikonax import corefunctions, derivator, linalg, preprocessing, solver
+from eikonax import corefunctions, derivator, linalg, loops, preprocessing, solver
 
 
 def _causal_system_matrix() -> sp.coo_array:
@@ -74,7 +74,7 @@ def test_partial_derivator_takes_configuration_from_solver(mesh_small):
     vertices, simplices, _ = mesh_small
     update_rule = corefunctions.SoftUpdateRule(order=10, cutoff=1)
     solver_data = solver.SolverData(
-        loop_type="jitted_for", max_value=1000, update_rule=update_rule, max_num_iterations=1
+        loop=loops.JittedForLoop(max_num_iterations=1), max_value=1000, update_rule=update_rule
     )
     initial_sites = preprocessing.InitialSites(inds=(0, 3), values=(0, 0.1))
     eikonax_solver = solver.Solver(

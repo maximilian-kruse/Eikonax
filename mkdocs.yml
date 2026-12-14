@@ -118,6 +118,7 @@ nav:
       - Parametric Derivatives: usage/derivatives.md
   - API Reference:
       - Solver: api/solver.md
+      - Loops: api/loops.md
       - Derivator: api/derivator.md
       - Tensorfield: api/tensorfield.md
       - Preprocessing: api/preprocessing.md

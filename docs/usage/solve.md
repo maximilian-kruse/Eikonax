@@ -53,7 +53,7 @@ The resulting field has a circular region of slow conductivity around the center
 With the mesh and tensor field, we can now set up the Eikonax solver. This requires the [`preprocessing`][eikonax.preprocessing] and [`solver`][eikonax.solver] modules.
 
 ```py
-from eikonax import corefunctions, preprocessing, solver
+from eikonax import corefunctions, loops, preprocessing, solver
 ```
 
 
@@ -72,9 +72,7 @@ initial_sites = preprocessing.InitialSites(inds=(0,), values=(0,))
 Lastly, we set up the configuration for the Eikonax solver via the [`SolverData`][eikonax.solver.SolverData] object:
 ```py
 solver_data = solver.SolverData(
-    tolerance=1e-8,
-    max_num_iterations=1000,
-    loop_type="jitted_while",
+    loop=loops.JittedWhileLoop(max_num_iterations=1000, tolerance=1e-8),
     max_value=1000,
     update_rule=corefunctions.HardUpdateRule(),
 )
@@ -82,15 +80,16 @@ solver_data = solver.SolverData(
 
 The above data class requires some further elaboration, which we give in the following:
 
-- **`tolerance`** is the absolute difference in supremum norm $||\mathbf{u}^{(k+1)} - \mathbf{u}^{(k)}||$ of two solution vector iterates, according to the global update procedure $\mathbf{u}^{(k+1)} = \mathbf{G}(\mathbf{u}^{(k)})$. For tolerance-based solvers, the iteration terminates when this tolerance is undercut.
-- **`max_num_iterations`** indicates the maximum number of iterations after which a solver is terminated, regardless of a reached tolerance.
-- **`loop_type`** determines the outer loop procedure. Currently implemented options are:
-    1. `jitted_for`: JIT-compiles with JAX, runs a fixed number of iterations prescribed through `max_num_iterations`
-    2. `jitted_while`: JIT-compiles with JAX, runs until `tolerance` is reached or maximum number of iterations has been performed.
-    3. `nonjitted_while`: Like `jitted_while`, but not JIT-compiled with JAX
-   
+- **`loop`** determines the outer loop procedure. Each loop carries exactly the settings it requires. Currently implemented options are:
+    1. [`JittedForLoop`][eikonax.loops.JittedForLoop]`(max_num_iterations)`: JIT-compiles with JAX, runs a fixed number of iterations.
+    2. [`JittedWhileLoop`][eikonax.loops.JittedWhileLoop]`(max_num_iterations, tolerance)`: JIT-compiles with JAX, runs until `tolerance` is reached or the maximum number of iterations has been performed. The `tolerance` is the absolute difference in supremum norm $||\mathbf{u}^{(k+1)} - \mathbf{u}^{(k)}||$ of two solution vector iterates, according to the global update procedure $\mathbf{u}^{(k+1)} = \mathbf{G}(\mathbf{u}^{(k)})$.
+    3. [`NonJittedWhileLoop`][eikonax.loops.NonJittedWhileLoop]`(max_num_iterations, tolerance, log_interval, logger)`: Like `JittedWhileLoop`, but not JIT-compiled, and with log output every `log_interval` iterations through the given [Logger][eikonax.logging.Logger].
+
         !!! warning
-            Non-jitted loops are very slow, and should only be used for small, exploratory runs. On the other hand, a [Logger][eikonax.logging.Logger] can be passed to the solver for additional output.
+            Non-jitted loops are very slow, and should only be used for small, exploratory runs.
+
+    !!! info
+        Reaching `max_num_iterations` raises no error. The `tolerance` of the returned [`Solution`][eikonax.solver.Solution] is the only indication whether the solver has converged.
 
 - **`max_value`** is the value to which all vertices not belonging to the initial active set $\Gamma$ are initialized. For the algorithm to be well defined, this value needs to be larger than any value of the actual solution.
 - **`update_rule`** determines how the update parameters $\lambda$ are restricted to the feasible interval $[0, 1]$. Two rules are available:
@@ -98,7 +97,7 @@ The above data class requires some further elaboration, which we give in the fol
     2. [`SoftUpdateRule`][eikonax.corefunctions.SoftUpdateRule]`(order, cutoff)`: parameters are mapped smoothly to $[0, 1]$ by [`compute_softminmax`][eikonax.corefunctions.compute_softminmax] with order $\kappa$ (`order`). Parameters further than `cutoff` away from $[0, 1]$ are discarded. This makes the update continuously differentiable, at the price of a bias that decreases with the order.
 
     !!! info
-        The same update rule has to be used for the [`PartialDerivator`][eikonax.derivator.PartialDerivator] when computing derivatives of the solution. The solver provides it through [`Solver.update_rule`][eikonax.solver.Solver.update_rule].
+        The same update rule has to be used for the [`PartialDerivator`][eikonax.derivator.PartialDerivator] when computing derivatives of the solution. The [`PartialDerivator`][eikonax.derivator.PartialDerivator] takes it from the solver.
 
 ## Initialization and Run
 We can now initialize the Eikonax [`Solver`][eikonax.solver.Solver] object and invoke its [`run`][eikonax.solver.Solver.run] method,
@@ -107,7 +106,7 @@ eikonax_solver = solver.Solver(mesh_data, solver_data, initial_sites)
 solution = eikonax_solver.run(tensor_field)
 ```
 
-A successful solver run returns a [`Solution`][eikonax.solver.Solution] data class, which contains the actual solution array, the number of performed iterations, and the reached tolerance. In our example, the solution of the eikonal equation looks like this:
+A successful solver run returns a [`Solution`][eikonax.solver.Solution] data class, which contains the actual solution array, the number of performed iterations, and the change between the last two iterates (the reached tolerance). In our example, the solution of the eikonal equation looks like this:
 
 <figure markdown="span">
   ![Solution](../images/ug_solve_solution.png){ width="700" }

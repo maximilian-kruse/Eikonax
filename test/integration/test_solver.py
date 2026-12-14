@@ -3,7 +3,23 @@ import dataclasses
 import numpy as np
 import pytest
 
-from eikonax import corefunctions, logging, preprocessing, solver
+from eikonax import corefunctions, logging, loops, preprocessing, solver
+
+
+def _loop(loop_type: str, max_num_iterations: int, tolerance: float = 1e-8) -> loops.AbstractLoop:
+    match loop_type:
+        case "jitted_for":
+            return loops.JittedForLoop(max_num_iterations=max_num_iterations)
+        case "jitted_while":
+            return loops.JittedWhileLoop(max_num_iterations=max_num_iterations, tolerance=tolerance)
+        case _:
+            logger = logging.Logger(logging.LoggerSettings(log_to_console=False, logfile_path=None))
+            return loops.NonJittedWhileLoop(
+                max_num_iterations=max_num_iterations,
+                tolerance=tolerance,
+                log_interval=1,
+                logger=logger,
+            )
 
 
 def _update_rule(use_soft_update: bool, order: int) -> corefunctions.AbstractUpdateRule:
@@ -21,16 +37,12 @@ def test_solver_run_reproduces_known_solution(
     vertices, simplices, _ = mesh_small
     mesh_data = preprocessing.MeshData(vertices=vertices, simplices=simplices)
     solver_data = solver.SolverData(
-        loop_type=loop_type,
+        loop=_loop(loop_type, max_num_iterations=100),
         max_value=1000,
         update_rule=_update_rule(use_soft_update, order=100),
-        max_num_iterations=100,
-        tolerance=1e-8,
-        log_interval=1,
     )
-    logger = logging.Logger(logging.LoggerSettings(log_to_console=False, logfile_path=None))
     initial_sites = preprocessing.InitialSites(inds=(0,), values=(0,))
-    eikonax_solver = solver.Solver(mesh_data, solver_data, initial_sites, logger)
+    eikonax_solver = solver.Solver(mesh_data, solver_data, initial_sites)
     tensor_field = np.repeat(np.identity(2)[np.newaxis], simplices.shape[0], axis=0)
     solution = eikonax_solver.run(tensor_field)
     np.testing.assert_allclose(solution.values, solution_small_unit_tensor, rtol=1e-5, atol=1e-6)
@@ -42,12 +54,9 @@ def test_solver_run_reproduces_known_solution(
 def _mesh_setup_10x10(use_soft_update: bool) -> tuple:
     vertices, simplices = preprocessing.create_test_mesh((0, 1), (0, 1), 10, 10)
     solver_data = solver.SolverData(
-        loop_type="jitted_while",
+        loop=_loop("jitted_while", max_num_iterations=1000),
         max_value=1000,
         update_rule=_update_rule(use_soft_update, order=20),
-        max_num_iterations=1000,
-        tolerance=1e-8,
-        log_interval=1,
     )
     initial_sites = preprocessing.InitialSites(inds=(0,), values=(0,))
     return vertices, simplices, solver_data, initial_sites
@@ -127,13 +136,12 @@ def test_solver_with_multiple_initial_sites(hard_mesh_setup_10x10):
 
 
 # ==================================================================================================
-def _run_solution(mesh_setup: tuple, **solver_overrides: object) -> solver.Solution:
+def _run_solution(mesh_setup: tuple, loop: loops.AbstractLoop) -> solver.Solution:
     vertices, simplices, solver_data, initial_sites = mesh_setup
-    solver_data = dataclasses.replace(solver_data, **solver_overrides)
+    solver_data = dataclasses.replace(solver_data, loop=loop)
     mesh_data = preprocessing.MeshData(vertices=vertices, simplices=simplices)
-    logger = logging.Logger(logging.LoggerSettings(log_to_console=False, logfile_path=None))
     tensor_field = np.broadcast_to(np.identity(2), (simplices.shape[0], 2, 2))
-    return solver.Solver(mesh_data, solver_data, initial_sites, logger).run(tensor_field)
+    return solver.Solver(mesh_data, solver_data, initial_sites).run(tensor_field)
 
 
 # --------------------------------------------------------------------------------------------------
@@ -141,21 +149,15 @@ def _run_solution(mesh_setup: tuple, **solver_overrides: object) -> solver.Solut
 def test_while_loops_report_convergence(hard_mesh_setup_10x10, loop_type):
     tolerance, max_num_iterations = 1e-6, 1000
     solution = _run_solution(
-        hard_mesh_setup_10x10,
-        loop_type=loop_type,
-        tolerance=tolerance,
-        max_num_iterations=max_num_iterations,
+        hard_mesh_setup_10x10, _loop(loop_type, max_num_iterations, tolerance=tolerance)
     )
-    tolerance_history = np.atleast_1d(solution.tolerance)
     assert 0 < solution.num_iterations < max_num_iterations
-    assert tolerance_history[-1] <= tolerance
-    if loop_type == "nonjitted_while":
-        assert tolerance_history.shape == (solution.num_iterations,)
+    assert solution.tolerance <= tolerance
 
 
 # --------------------------------------------------------------------------------------------------
 def test_jitted_for_loop_runs_all_iterations(hard_mesh_setup_10x10):
-    solution = _run_solution(hard_mesh_setup_10x10, loop_type="jitted_for", max_num_iterations=40)
+    solution = _run_solution(hard_mesh_setup_10x10, _loop("jitted_for", max_num_iterations=40))
     assert solution.num_iterations == 40
     assert solution.tolerance <= 1e-6  # converged long before, further iterations change nothing
 
@@ -168,10 +170,10 @@ def test_solver_without_convergence_returns_partial_solution_silently(
     """Hitting `max_num_iterations` raises no error, the tolerance is the only indication."""
     tolerance = 1e-6
     solution = _run_solution(
-        hard_mesh_setup_10x10, loop_type=loop_type, tolerance=tolerance, max_num_iterations=2
+        hard_mesh_setup_10x10, _loop(loop_type, max_num_iterations=2, tolerance=tolerance)
     )
     assert solution.num_iterations == 2
-    assert np.atleast_1d(solution.tolerance)[-1] > tolerance
+    assert solution.tolerance > tolerance
     assert np.asarray(solution.values).max() == 1000  # vertices not reached keep `max_value`
 
 
@@ -185,11 +187,9 @@ def test_solution_for_unit_tensor_is_bracketed_by_known_distances(num_points):
     """
     vertices, simplices = preprocessing.create_test_mesh((0, 1), (0, 1), num_points, num_points)
     solver_data = solver.SolverData(
-        loop_type="jitted_while",
+        loop=_loop("jitted_while", max_num_iterations=2000),
         max_value=1000,
         update_rule=corefunctions.HardUpdateRule(),
-        max_num_iterations=2000,
-        tolerance=1e-8,
     )
     initial_sites = preprocessing.InitialSites(inds=(0,), values=(0,))
     solution = _solve(vertices, simplices, solver_data, initial_sites, np.identity(2))
@@ -212,12 +212,13 @@ def test_loop_types_agree_for_random_anisotropic_tensor_field(mesh_setup_10x10):
     factors = rng.uniform(-0.5, 0.5, (simplices.shape[0], 2, 2))
     tensor_field = np.identity(2) + 0.5 * np.einsum("sij,skj->sik", factors, factors)  # SPD
     mesh_data = preprocessing.MeshData(vertices=vertices, simplices=simplices)
-    logger = logging.Logger(logging.LoggerSettings(log_to_console=False, logfile_path=None))
 
     solutions = {}
     for loop_type in ("jitted_while", "nonjitted_while", "jitted_for"):
-        loop_solver_data = dataclasses.replace(solver_data, loop_type=loop_type)
-        eikonax_solver = solver.Solver(mesh_data, loop_solver_data, initial_sites, logger)
+        loop_solver_data = dataclasses.replace(
+            solver_data, loop=_loop(loop_type, max_num_iterations=1000)
+        )
+        eikonax_solver = solver.Solver(mesh_data, loop_solver_data, initial_sites)
         solutions[loop_type] = np.asarray(eikonax_solver.run(tensor_field).values)
 
     uniform_solution = _solve(vertices, simplices, solver_data, initial_sites, np.identity(2))

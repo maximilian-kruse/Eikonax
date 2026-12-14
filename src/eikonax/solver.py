@@ -6,7 +6,6 @@ Classes:
     Solver: Eikonax solver class.
 """
 
-import time
 from dataclasses import dataclass
 from numbers import Real
 from typing import Annotated
@@ -15,12 +14,11 @@ import equinox as eqx
 import jax
 import jax.numpy as jnp
 import numpy.typing as npt
-from beartype.vale import Is, IsEqual
-from jaxtyping import Bool as jtBool
+from beartype.vale import Is
 from jaxtyping import Float as jtFloat
 from jaxtyping import Int as jtInt
 
-from . import corefunctions, logging, preprocessing
+from . import corefunctions, loops, preprocessing
 
 
 # ==================================================================================================
@@ -31,31 +29,23 @@ class SolverData:
     See the [Forward Solver](../usage/solve.md) documentation for more detailed explanations.
 
     Args:
-        loop_type (str): Type of loop for iterations,
-            options are 'jitted_for', 'jitted_while', 'nonjitted_while'.
+        loop (loops.AbstractLoop): Loop over the global update operator, with its own settings. One
+            of [`JittedForLoop`][eikonax.loops.JittedForLoop],
+            [`JittedWhileLoop`][eikonax.loops.JittedWhileLoop], or
+            [`NonJittedWhileLoop`][eikonax.loops.NonJittedWhileLoop].
         max_value (Real): Maximum value for the initialization of the solution vector.
         update_rule (corefunctions.AbstractUpdateRule): Treatment of the update parameters,
             either [`HardUpdateRule`][eikonax.corefunctions.HardUpdateRule] or
             [`SoftUpdateRule`][eikonax.corefunctions.SoftUpdateRule]. The same object has to be
             passed to the partial derivator for consistent derivatives.
-        max_num_iterations (int): Maximum number of iterations after which to terminate the solver.
-            Required for all loop types
-        tolerance (Real): Absolute difference between iterates in supremum norm, after which to
-            terminate solver. Required for while loop types
-        log_interval (int): Iteration interval after which log info is written. Required for
-            non-jitted while loop type.
     """
 
-    loop_type: Annotated[
-        str, IsEqual["jitted_for"] | IsEqual["jitted_while"] | IsEqual["nonjitted_while"]
-    ]
+    loop: loops.AbstractLoop
     max_value: Annotated[Real, Is[lambda x: x > 0]]
     update_rule: corefunctions.AbstractUpdateRule
-    max_num_iterations: Annotated[int, Is[lambda x: x > 0]]
-    tolerance: Annotated[Real, Is[lambda x: x > 0]] | None = None
-    log_interval: Annotated[int, Is[lambda x: x > 0]] | None = None
 
 
+# ==================================================================================================
 @dataclass
 class Solution:
     """Eikonax solution object, returned by the solver.
@@ -65,12 +55,14 @@ class Solution:
     Args:
         values (jax.Array): Actual solution vector.
         num_iterations (int): Number of iterations performed in the solve.
-        tolerance (float | jax.Array): Tolerance from last two iterates, or entire tolerance history
+        tolerance (jax.Array): Supremum norm of the difference between the last two iterates.
+            This is the only indication for convergence, as reaching the maximum number of
+            iterations raises no error.
     """
 
     values: jtFloat[jax.Array, "num_vertices"]
     num_iterations: int | jtInt[jax.Array, ""]
-    tolerance: float | jtFloat[jax.Array, "..."] | None = None
+    tolerance: jtFloat[jax.Array, ""] | None = None
 
 
 # ==================================================================================================
@@ -116,7 +108,6 @@ class Solver(eqx.Module):
         mesh_data (preprocessing.MeshData): Vertex-based mesh data.
         solver_data (SolverData): Settings for the solver.
         initial_sites (preprocessing.InitialSites): Vertices and values for source points.
-        logger (logging.Logger | None): Logger object, only required for non-jitted while loops.
 
     Methods:
         run: Main interface for Eikonax runs.
@@ -126,7 +117,6 @@ class Solver(eqx.Module):
     mesh_data: preprocessing.MeshData
     solver_data: SolverData
     initial_sites: preprocessing.InitialSites
-    logger: logging.Logger | None = None
 
     # ----------------------------------------------------------------------------------------------
     def run(
@@ -150,7 +140,7 @@ class Solver(eqx.Module):
                 Provides an anisotropy tensor for each simplex of the mesh.
 
         Raises:
-            ValueError: Checks that the chosen loop type is valid.
+            ValueError: Checks that tensor field and initial sites are compatible with the mesh.
 
         Returns:
             Solution: Eikonax solution object.
@@ -175,17 +165,9 @@ class Solver(eqx.Module):
         initial_guess = jnp.ones(self.mesh_data.vertices.shape[0]) * self.solver_data.max_value
         initial_guess = initial_guess.at[self.initial_sites.inds].set(self.initial_sites.values)
 
-        match self.solver_data.loop_type:
-            case "jitted_for":
-                run_function = self._run_jitted_for_loop
-            case "jitted_while":
-                run_function = self._run_jitted_while_loop
-            case "nonjitted_while":
-                run_function = self._run_nonjitted_while_loop
-            case _:
-                raise ValueError(f"Invalid loop type: {self.solver_data.loop_type}")
-
-        solution_vector, num_iterations, tolerance = run_function(initial_guess, tensor_field)
+        solution_vector, num_iterations, tolerance = self.solver_data.loop.run(
+            _GlobalUpdate(self, tensor_field), initial_guess
+        )
         assert solution_vector.shape[0] == self.mesh_data.vertices.shape[0], (
             f"Solution vector needs to have shape {self.mesh_data.vertices.shape[0]}, "
             f"but has shape {solution_vector.shape}"
@@ -194,186 +176,6 @@ class Solver(eqx.Module):
             values=solution_vector, num_iterations=num_iterations, tolerance=tolerance
         )
         return solution
-
-    # ----------------------------------------------------------------------------------------------
-    @eqx.filter_jit
-    def _run_jitted_for_loop(
-        self,
-        initial_guess: jtFloat[jax.Array, "num_vertices"],
-        tensor_field: jtFloat[jax.Array, "num_vertices dim dim"],
-    ) -> tuple[jtFloat[jax.Array, "num_vertices"], int, float]:
-        """Solver run with jitted for loop for iterations.
-
-        The method constructs a JAX-type for loop with fixed number of iterations. For every
-        iteration, a new solution vector is computed from the
-        [`_compute_global_update`][eikonax.solver.Solver._compute_global_update] method.
-
-        Args:
-            initial_guess (jax.Array): Initial solution vector
-            tensor_field (jax.Array): Parameter field
-
-        Returns:
-            tuple[jax.Array, int, float]: Solution values, number of iterations, tolerance
-        """
-
-        # JAX body for for loop, has to carry over all args
-        def loop_body_for(_: jtInt[jax.Array, ""], carry_args: tuple) -> tuple:
-            new_solution_vector, tolerance, old_solution_vector, tensor_field = carry_args
-            old_solution_vector = new_solution_vector
-            new_solution_vector = self._compute_global_update(old_solution_vector, tensor_field)
-            tolerance = jnp.max(jnp.abs(new_solution_vector - old_solution_vector))
-            return new_solution_vector, tolerance, old_solution_vector, tensor_field
-
-        initial_tolerance = 0
-        initial_old_solution = jnp.zeros(initial_guess.shape)
-        solution_vector, tolerance, *_ = jax.lax.fori_loop(
-            0,
-            self.solver_data.max_num_iterations,
-            loop_body_for,
-            (
-                initial_guess,
-                initial_tolerance,
-                initial_old_solution,
-                tensor_field,
-            ),
-        )
-        return solution_vector, self.solver_data.max_num_iterations, tolerance
-
-    # ----------------------------------------------------------------------------------------------
-    @eqx.filter_jit
-    def _run_jitted_while_loop(
-        self,
-        initial_guess: jtFloat[jax.Array, "num_vertices"],
-        tensor_field: jtFloat[jax.Array, "num_vertices dim dim"],
-    ) -> tuple[jtFloat[jax.Array, "num_vertices"], int, float]:
-        """Solver run with jitted while loop for iterations.
-
-        The iterator is tolerance-based, terminating after a user-defined tolerance for the
-        difference between two consecutive iterates in supremum norm is undercut. For every
-        iteration, a new solution vector is computed from the
-        [`_compute_global_update`][eikonax.solver.Solver._compute_global_update] method.
-
-        Args:
-            initial_guess (jax.Array): Initial solution vector
-            tensor_field (jax.Array): Parameter field
-
-        Raises:
-            ValueError: Checks that tolerance has been provided by the user
-
-        Returns:
-            tuple[jax.Array, int, float]: Solution values, number of iterations, tolerance
-        """
-        if self.solver_data.tolerance is None:
-            raise ValueError("Tolerance threshold must be provided for while loop")
-
-        # JAX body for while loop, has to carry over all args
-        def loop_body_while(carry_args: tuple) -> tuple:
-            new_solution_vector, iteration_counter, tolerance, old_solution_vector, tensor_field = (
-                carry_args
-            )
-            old_solution_vector = new_solution_vector
-            new_solution_vector = self._compute_global_update(old_solution_vector, tensor_field)
-            tolerance = jnp.max(jnp.abs(new_solution_vector - old_solution_vector))
-            iteration_counter += 1
-            return (
-                new_solution_vector,
-                iteration_counter,
-                tolerance,
-                old_solution_vector,
-                tensor_field,
-            )
-
-        # JAX termination condition for while loop
-        def cond_while(carry_args: tuple) -> jtBool[jax.Array, ""]:
-            new_solution_vector, iteration_counter, tolerance, old_solution_vector, _ = carry_args
-            tolerance = jnp.max(jnp.abs(new_solution_vector - old_solution_vector))
-            return (tolerance > self.solver_data.tolerance) & (
-                iteration_counter < self.solver_data.max_num_iterations
-            )
-
-        initial_old_solution = jnp.zeros(initial_guess.shape)
-        initial_tolerance = 0
-        iteration_counter = 0
-        solution_vector, num_iterations, tolerance, *_ = jax.lax.while_loop(
-            cond_while,
-            loop_body_while,
-            (
-                initial_guess,
-                iteration_counter,
-                initial_tolerance,
-                initial_old_solution,
-                tensor_field,
-            ),
-        )
-        return solution_vector, num_iterations, tolerance
-
-    # ----------------------------------------------------------------------------------------------
-    def _run_nonjitted_while_loop(
-        self,
-        initial_guess: jtFloat[jax.Array, "num_vertices"],
-        tensor_field: jtFloat[jax.Array, "num_vertices dim dim"],
-    ) -> tuple[jtFloat[jax.Array, "num_vertices"], int, jtFloat[jax.Array, "..."]]:
-        """Solver run with standard Python while loop for iterations.
-
-        While being less performant, the Python while loop allows for logging of infos between
-        iterations. The iterator is tolerance-based, terminating after a user-defined tolerance for
-        the difference between two consecutive iterates in supremum norm is undercut. For every
-        iteration, a new solution vector is computed from the
-        [`_compute_global_update`][eikonax.solver.Solver._compute_global_update] method.
-
-        Args:
-            initial_guess (jax.Array): Initial solution vector
-            tensor_field (jax.Array): Parameter field
-
-        Raises:
-            ValueError: Checks that tolerance has been provided by the user
-            ValueError: Checks that log interval has been provided by the user
-            ValueError: Checks that logger object has been provided by the user
-
-        Returns:
-            tuple[jax.Array, int, int]: Solution values, number of iterations, tolerance
-                vector over all iterations
-        """
-        if self.solver_data.tolerance is None:
-            raise ValueError("Tolerance threshold must be provided for while loop")
-        if self.solver_data.log_interval is None:
-            raise ValueError("Log interval must be provided for non-jitted while loop")
-        if self.logger is None:
-            raise ValueError("Logger must be provided for non-jitted while loop")
-
-        iteration_counter = 0
-        old_solution_vector = initial_guess
-        tolerance = jnp.inf
-        tolerance_vector = []
-        start_time = time.time()
-
-        log_values = {
-            "time": logging.LogValue(f"{'Time[s]:':<15}", "<15.3e"),
-            "iters": logging.LogValue(f"{'#Iterations:':<15}", "<15.3e"),
-            "tol": logging.LogValue(f"{'Tolerance:':<15}", "<15.3e"),
-        }
-        self.logger.header(log_values.values())
-
-        while (tolerance > self.solver_data.tolerance) and (
-            iteration_counter < self.solver_data.max_num_iterations
-        ):
-            new_solution_vector = self._compute_global_update(old_solution_vector, tensor_field)
-            tolerance = jnp.max(jnp.abs(new_solution_vector - old_solution_vector))
-            tolerance_vector.append(tolerance)
-            old_solution_vector = new_solution_vector
-            iteration_counter += 1
-
-            if (iteration_counter % self.solver_data.log_interval == 0) or (
-                iteration_counter == self.solver_data.max_num_iterations
-            ):
-                current_time = time.time() - start_time
-                log_values["time"].value = current_time
-                log_values["iters"].value = iteration_counter
-                log_values["tol"].value = tolerance
-                self.logger.log(log_values.values())
-
-        tolerance_vector = jnp.array(tolerance_vector)
-        return new_solution_vector, iteration_counter, tolerance_vector
 
     # ----------------------------------------------------------------------------------------------
     @eqx.filter_jit
@@ -420,3 +222,22 @@ class Solver(eqx.Module):
             f"but should have shape {solution_vector.shape}"
         )
         return global_update
+
+
+# ==================================================================================================
+class _GlobalUpdate(eqx.Module):
+    """Global update operator of a solver for a fixed tensor field, as passed to the loops.
+
+    The loops are independent of the solver, and only require a function that maps one iterate to
+    the next one. This function is a JAX pytree, so that JIT-compiled loops are not recompiled for
+    every new tensor field.
+    """
+
+    solver: Solver
+    tensor_field: jtFloat[jax.Array, "num_simplices dim dim"]
+
+    def __call__(
+        self, solution_vector: jtFloat[jax.Array, "num_vertices"]
+    ) -> jtFloat[jax.Array, "num_vertices"]:
+        """Compute the next iterate."""
+        return self.solver._compute_global_update(solution_vector, self.tensor_field)  # noqa: SLF001
