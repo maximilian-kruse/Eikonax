@@ -24,7 +24,7 @@ from . import corefunctions, logging, preprocessing
 
 
 # ==================================================================================================
-@dataclass
+@dataclass(frozen=True)
 class SolverData:
     """Settings for the initialization of the Eikonax Solver.
 
@@ -112,94 +112,21 @@ class Solver(eqx.Module):
     forms of the methods implemented in the [`corefunctions`][eikonax.corefunctions] module. These
     loop constructs evolve around the loop functionality provided by JAX.
 
+    Attributes:
+        mesh_data (preprocessing.MeshData): Vertex-based mesh data.
+        solver_data (SolverData): Settings for the solver.
+        initial_sites (preprocessing.InitialSites): Vertices and values for source points.
+        logger (logging.Logger | None): Logger object, only required for non-jitted while loops.
+
     Methods:
         run: Main interface for Eikonax runs.
     """
 
     # Equinox modules are data classes, so specify attributes on class level
-    _num_vertices: int
-    _num_simplices: int
-    _vertices: jax.Array
-    _adjacency_data: jax.Array
-    _loop_type: str
-    _max_value: Real
-    _update_rule: corefunctions.AbstractUpdateRule
-    _max_num_iterations: int
-    _initial_site_inds: jax.Array
-    _initial_site_values: jax.Array
-    _tolerance: Real | None
-    _log_interval: int | None
-    _logger: logging.Logger | None
-
-    # ----------------------------------------------------------------------------------------------
-    def __init__(
-        self,
-        mesh_data: preprocessing.MeshData,
-        solver_data: SolverData,
-        initial_sites: preprocessing.InitialSites,
-        logger: logging.Logger | None = None,
-    ) -> None:
-        """Constructor of the solver class.
-
-        The constructor initializes all data structures that are re-used in many-query scenarios,
-        such as the solution of inverse problems.
-
-        Args:
-            mesh_data (preprocessing.MeshData): Vertex-based mesh data.
-            solver_data (SolverData): Settings for the solver.
-            initial_sites (preprocessing.InitialSites): vertices and values for source points
-            logger (logging.Logger | None, optional): Logger object, only required for non-jitted
-                while loops. Defaults to None.
-        """
-        self._num_vertices = mesh_data.num_vertices
-        self._num_simplices = mesh_data.num_simplices
-        self._vertices = mesh_data.vertices
-        self._adjacency_data = mesh_data.adjacency_data
-        self._loop_type = solver_data.loop_type
-        self._max_value = solver_data.max_value
-        self._update_rule = solver_data.update_rule
-        self._max_num_iterations = solver_data.max_num_iterations
-        self._tolerance = solver_data.tolerance
-        self._log_interval = solver_data.log_interval
-        self._initial_site_inds = initial_sites.inds
-        self._initial_site_values = initial_sites.values
-        self._logger = logger
-
-    # ----------------------------------------------------------------------------------------------
-    @property
-    def num_vertices(self) -> int:
-        """Number of mesh vertices."""
-        return self._num_vertices
-
-    # ----------------------------------------------------------------------------------------------
-    @property
-    def num_simplices(self) -> int:
-        """Number of mesh simplices."""
-        return self._num_simplices
-
-    # ----------------------------------------------------------------------------------------------
-    @property
-    def vertices(self) -> jax.Array:
-        """Vertex coordinates of the mesh."""
-        return self._vertices
-
-    # ----------------------------------------------------------------------------------------------
-    @property
-    def adjacency_data(self) -> jax.Array:
-        """Vertex-wise adjacency data of the mesh."""
-        return self._adjacency_data
-
-    # ----------------------------------------------------------------------------------------------
-    @property
-    def initial_site_inds(self) -> jax.Array:
-        """Vertex indices of the initial sites."""
-        return self._initial_site_inds
-
-    # ----------------------------------------------------------------------------------------------
-    @property
-    def update_rule(self) -> corefunctions.AbstractUpdateRule:
-        """Update rule of the solver."""
-        return self._update_rule
+    mesh_data: preprocessing.MeshData
+    solver_data: SolverData
+    initial_sites: preprocessing.InitialSites
+    logger: logging.Logger | None = None
 
     # ----------------------------------------------------------------------------------------------
     def run(
@@ -228,27 +155,27 @@ class Solver(eqx.Module):
         Returns:
             Solution: Eikonax solution object.
         """
-        if self._num_simplices != tensor_field.shape[0]:
+        if self.mesh_data.num_simplices != tensor_field.shape[0]:
             raise ValueError(
                 f"Tensor field has {tensor_field.shape[0]} simplices, "
-                f"but mesh has {self._num_simplices} simplices."
+                f"but mesh has {self.mesh_data.num_simplices} simplices."
             )
-        if self._vertices.shape[1] != tensor_field.shape[1]:
+        if self.mesh_data.vertices.shape[1] != tensor_field.shape[1]:
             raise ValueError(
-                f"Vertex dimension is {self._vertices.shape[1]}, "
+                f"Vertex dimension is {self.mesh_data.vertices.shape[1]}, "
                 f"but tensor field has dimension {tensor_field.shape[1]}."
             )
         if (
-            not (self._initial_site_inds >= 0).all()
-            or not (self._initial_site_inds < self._num_vertices).all()
+            not (self.initial_sites.inds >= 0).all()
+            or not (self.initial_sites.inds < self.mesh_data.num_vertices).all()
         ):
             raise ValueError("Initial site indices need to be in the range [0, num_vertices-1].")
 
         tensor_field = jnp.array(tensor_field, dtype=jnp.float32)
-        initial_guess = jnp.ones(self._vertices.shape[0]) * self._max_value
-        initial_guess = initial_guess.at[self._initial_site_inds].set(self._initial_site_values)
+        initial_guess = jnp.ones(self.mesh_data.vertices.shape[0]) * self.solver_data.max_value
+        initial_guess = initial_guess.at[self.initial_sites.inds].set(self.initial_sites.values)
 
-        match self._loop_type:
+        match self.solver_data.loop_type:
             case "jitted_for":
                 run_function = self._run_jitted_for_loop
             case "jitted_while":
@@ -256,11 +183,11 @@ class Solver(eqx.Module):
             case "nonjitted_while":
                 run_function = self._run_nonjitted_while_loop
             case _:
-                raise ValueError(f"Invalid loop type: {self._loop_type}")
+                raise ValueError(f"Invalid loop type: {self.solver_data.loop_type}")
 
         solution_vector, num_iterations, tolerance = run_function(initial_guess, tensor_field)
-        assert solution_vector.shape[0] == self._vertices.shape[0], (
-            f"Solution vector needs to have shape {self._vertices.shape[0]}, "
+        assert solution_vector.shape[0] == self.mesh_data.vertices.shape[0], (
+            f"Solution vector needs to have shape {self.mesh_data.vertices.shape[0]}, "
             f"but has shape {solution_vector.shape}"
         )
         solution = Solution(
@@ -301,7 +228,7 @@ class Solver(eqx.Module):
         initial_old_solution = jnp.zeros(initial_guess.shape)
         solution_vector, tolerance, *_ = jax.lax.fori_loop(
             0,
-            self._max_num_iterations,
+            self.solver_data.max_num_iterations,
             loop_body_for,
             (
                 initial_guess,
@@ -310,7 +237,7 @@ class Solver(eqx.Module):
                 tensor_field,
             ),
         )
-        return solution_vector, self._max_num_iterations, tolerance
+        return solution_vector, self.solver_data.max_num_iterations, tolerance
 
     # ----------------------------------------------------------------------------------------------
     @eqx.filter_jit
@@ -336,7 +263,7 @@ class Solver(eqx.Module):
         Returns:
             tuple[jax.Array, int, float]: Solution values, number of iterations, tolerance
         """
-        if self._tolerance is None:
+        if self.solver_data.tolerance is None:
             raise ValueError("Tolerance threshold must be provided for while loop")
 
         # JAX body for while loop, has to carry over all args
@@ -360,7 +287,9 @@ class Solver(eqx.Module):
         def cond_while(carry_args: tuple) -> jtBool[jax.Array, ""]:
             new_solution_vector, iteration_counter, tolerance, old_solution_vector, _ = carry_args
             tolerance = jnp.max(jnp.abs(new_solution_vector - old_solution_vector))
-            return (tolerance > self._tolerance) & (iteration_counter < self._max_num_iterations)
+            return (tolerance > self.solver_data.tolerance) & (
+                iteration_counter < self.solver_data.max_num_iterations
+            )
 
         initial_old_solution = jnp.zeros(initial_guess.shape)
         initial_tolerance = 0
@@ -405,11 +334,11 @@ class Solver(eqx.Module):
             tuple[jax.Array, int, int]: Solution values, number of iterations, tolerance
                 vector over all iterations
         """
-        if self._tolerance is None:
+        if self.solver_data.tolerance is None:
             raise ValueError("Tolerance threshold must be provided for while loop")
-        if self._log_interval is None:
+        if self.solver_data.log_interval is None:
             raise ValueError("Log interval must be provided for non-jitted while loop")
-        if self._logger is None:
+        if self.logger is None:
             raise ValueError("Logger must be provided for non-jitted while loop")
 
         iteration_counter = 0
@@ -423,23 +352,25 @@ class Solver(eqx.Module):
             "iters": logging.LogValue(f"{'#Iterations:':<15}", "<15.3e"),
             "tol": logging.LogValue(f"{'Tolerance:':<15}", "<15.3e"),
         }
-        self._logger.header(log_values.values())
+        self.logger.header(log_values.values())
 
-        while (tolerance > self._tolerance) and (iteration_counter < self._max_num_iterations):
+        while (tolerance > self.solver_data.tolerance) and (
+            iteration_counter < self.solver_data.max_num_iterations
+        ):
             new_solution_vector = self._compute_global_update(old_solution_vector, tensor_field)
             tolerance = jnp.max(jnp.abs(new_solution_vector - old_solution_vector))
             tolerance_vector.append(tolerance)
             old_solution_vector = new_solution_vector
             iteration_counter += 1
 
-            if (iteration_counter % self._log_interval == 0) or (
-                iteration_counter == self._max_num_iterations
+            if (iteration_counter % self.solver_data.log_interval == 0) or (
+                iteration_counter == self.solver_data.max_num_iterations
             ):
                 current_time = time.time() - start_time
                 log_values["time"].value = current_time
                 log_values["iters"].value = iteration_counter
                 log_values["tol"].value = tolerance
-                self._logger.log(log_values.values())
+                self.logger.log(log_values.values())
 
         tolerance_vector = jnp.array(tolerance_vector)
         return new_solution_vector, iteration_counter, tolerance_vector
@@ -464,23 +395,23 @@ class Solver(eqx.Module):
         Returns:
             jax.Array: New iterate
         """
-        assert solution_vector.shape[0] == self._vertices.shape[0], (
-            f"Solution vector needs to have shape {self._vertices.shape[0]}, "
+        assert solution_vector.shape[0] == self.mesh_data.vertices.shape[0], (
+            f"Solution vector needs to have shape {self.mesh_data.vertices.shape[0]}, "
             f"but has shape {solution_vector.shape}"
         )
         update_candidates = corefunctions.compute_update_candidates(
             solution_vector,
             tensor_field,
-            self._adjacency_data,
-            self._vertices,
-            self._update_rule,
+            self.mesh_data.adjacency_data,
+            self.mesh_data.vertices,
+            self.solver_data.update_rule,
         )
-        vertex_inds = self._adjacency_data[:, 0]
+        vertex_inds = self.mesh_data.adjacency_data[:, 0]
         # Adjacency data is sorted by vertex, and every vertex has at least one adjacent triangle
         vertex_update_candidates = jax.ops.segment_min(
             jnp.min(update_candidates, axis=1),
             vertex_inds,
-            num_segments=self._num_vertices,
+            num_segments=self.mesh_data.num_vertices,
             indices_are_sorted=True,
         )
         global_update = jnp.minimum(solution_vector, vertex_update_candidates)

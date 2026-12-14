@@ -34,13 +34,6 @@ def tensor_field(mesh_small):
 
 
 # --------------------------------------------------------------------------------------------------
-def test_update_rule_is_exposed_for_the_derivator(mesh_data, initial_sites):
-    update_rule = corefunctions.SoftUpdateRule(order=10, cutoff=1)
-    eikonax_solver = solver.Solver(mesh_data, _solver_data(update_rule=update_rule), initial_sites)
-    assert eikonax_solver.update_rule is update_rule
-
-
-# --------------------------------------------------------------------------------------------------
 def test_run_rejects_wrong_number_of_simplices(mesh_data, initial_sites, tensor_field):
     eikonax_solver = solver.Solver(mesh_data, _solver_data(), initial_sites)
     with pytest.raises(ValueError, match="simplices"):
@@ -67,7 +60,8 @@ def test_run_rejects_initial_sites_out_of_range(mesh_data, tensor_field, index):
 # --------------------------------------------------------------------------------------------------
 def test_run_rejects_invalid_loop_type(mesh_data, initial_sites, tensor_field):
     solver_data = _solver_data()
-    solver_data.loop_type = "invalid"  # bypass the validation in the data class
+    # Bypass the validation in the data class, which is frozen
+    object.__setattr__(solver_data, "loop_type", "invalid")
     eikonax_solver = solver.Solver(mesh_data, solver_data, initial_sites)
     with pytest.raises(ValueError, match="Invalid loop type"):
         eikonax_solver.run(tensor_field)

@@ -22,7 +22,7 @@ import scipy.sparse as sp
 from jaxtyping import Float as jtFloat
 from jaxtyping import Int as jtInt
 
-from . import corefunctions, linalg, solver
+from . import corefunctions, linalg, preprocessing, solver
 
 
 # ==================================================================================================
@@ -51,12 +51,9 @@ class PartialDerivator(eqx.Module):
     """
 
     # Equinox modules are data classes, so we need to specify attributes on class level
-    _num_vertices: int
-    _num_simplices: int
-    _vertices: jtFloat[jax.Array, "num_vertices dim"]
-    _adjacency_data: jtInt[jax.Array, "num_incidences 4"]
-    _initial_site_inds: jtInt[jax.Array, "num_initial_sites"]
-    _update_rule: corefunctions.AbstractUpdateRule
+    mesh_data: preprocessing.MeshData
+    initial_sites: preprocessing.InitialSites
+    update_rule: corefunctions.AbstractUpdateRule
 
     # ----------------------------------------------------------------------------------------------
     def __init__(
@@ -73,12 +70,9 @@ class PartialDerivator(eqx.Module):
             eikonax_solver (solver.Solver): Eikonax solver that produced the solution to be
                 differentiated.
         """
-        self._num_vertices = eikonax_solver.num_vertices
-        self._num_simplices = eikonax_solver.num_simplices
-        self._vertices = eikonax_solver.vertices
-        self._adjacency_data = eikonax_solver.adjacency_data
-        self._initial_site_inds = eikonax_solver.initial_site_inds
-        self._update_rule = eikonax_solver.update_rule
+        self.mesh_data = eikonax_solver.mesh_data
+        self.initial_sites = eikonax_solver.initial_sites
+        self.update_rule = eikonax_solver.solver_data.update_rule
 
     # ----------------------------------------------------------------------------------------------
     def compute_partial_derivatives(
@@ -161,16 +155,16 @@ class PartialDerivator(eqx.Module):
                 to a SciPy sparse array via
                 [`convert_to_scipy_sparse`][eikonax.linalg.convert_to_scipy_sparse].
         """
-        vertex_inds = self._adjacency_data[:, 0]
-        is_initial_site = jnp.isin(vertex_inds, self._initial_site_inds)
+        vertex_inds = self.mesh_data.adjacency_data[:, 0]
+        is_initial_site = jnp.isin(vertex_inds, self.initial_sites.inds)
         partial_derivative_solution = jnp.where(
             is_initial_site[:, None], 0.0, partial_derivative_solution
         )
         eikonax_sparse_matrix = linalg.EikonaxSparseMatrix(
             row_inds=jnp.repeat(vertex_inds, 2),
-            col_inds=self._adjacency_data[:, 1:3].flatten(),
+            col_inds=self.mesh_data.adjacency_data[:, 1:3].flatten(),
             values=partial_derivative_solution.flatten(),
-            shape=(self._num_vertices, self._num_vertices),
+            shape=(self.mesh_data.num_vertices, self.mesh_data.num_vertices),
         )
         return eikonax_sparse_matrix
 
@@ -194,16 +188,16 @@ class PartialDerivator(eqx.Module):
             eikonax.linalg.DerivatorSparseTensor: Sparse tensor holding the derivative values
                 along with the vertex and simplex index of each incidence.
         """
-        vertex_inds = self._adjacency_data[:, 0]
-        is_initial_site = jnp.isin(vertex_inds, self._initial_site_inds)
+        vertex_inds = self.mesh_data.adjacency_data[:, 0]
+        is_initial_site = jnp.isin(vertex_inds, self.initial_sites.inds)
         partial_derivative_parameter = jnp.where(
             is_initial_site[:, None, None], 0.0, partial_derivative_parameter
         )
         derivator_sparse_tensor = linalg.DerivatorSparseTensor(
             derivative_values=partial_derivative_parameter,
             vertex_inds=vertex_inds,
-            simplex_inds=self._adjacency_data[:, 3],
-            num_vertices=self._num_vertices,
+            simplex_inds=self.mesh_data.adjacency_data[:, 3],
+            num_vertices=self.mesh_data.num_vertices,
         )
         return derivator_sparse_tensor
 
@@ -234,13 +228,13 @@ class PartialDerivator(eqx.Module):
             tuple[jax.Array, jax.Array]: Partial derivatives w.r.t. the two other vertices of the
                 triangle, and w.r.t. the tensor of the triangle, for every incidence
         """
-        vertex_inds = self._adjacency_data[:, 0]
+        vertex_inds = self.mesh_data.adjacency_data[:, 0]
         # All four candidates of all incidences of a vertex form one segment. The minimum is taken
         # over the flattened candidates, not per incidence first, so that JAX splits the derivative
         # equally among all tied candidates of a vertex.
         segment_inds = jnp.repeat(vertex_inds, 4)
         solution_values, parameter_tensors, edges = corefunctions.gather_incidence_data(
-            solution_vector, tensor_field, self._adjacency_data, self._vertices
+            solution_vector, tensor_field, self.mesh_data.adjacency_data, self.mesh_data.vertices
         )
 
         def sum_of_vertex_updates(
@@ -249,11 +243,11 @@ class PartialDerivator(eqx.Module):
         ) -> jtFloat[jax.Array, ""]:
             update_candidates = jax.vmap(
                 corefunctions.compute_simplex_update_candidates, in_axes=(0, 0, 0, None)
-            )(local_solution_values, local_parameter_tensors, edges, self._update_rule)
+            )(local_solution_values, local_parameter_tensors, edges, self.update_rule)
             vertex_updates = jax.ops.segment_min(
                 update_candidates.flatten(),
                 segment_inds,
-                num_segments=self._num_vertices,
+                num_segments=self.mesh_data.num_vertices,
                 indices_are_sorted=True,
             )
             return jnp.sum(vertex_updates)

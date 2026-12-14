@@ -14,10 +14,10 @@ Functions:
 """
 
 from collections.abc import Iterable
-from dataclasses import dataclass, field
 from numbers import Real
 from typing import Annotated
 
+import equinox as eqx
 import jax
 import jax.numpy as jnp
 import numpy as np
@@ -29,8 +29,7 @@ from scipy.spatial import Delaunay
 
 
 # ==================================================================================================
-@dataclass
-class MeshData:
+class MeshData(eqx.Module):
     """Data characterizing a computational mesh from a vertex-centered perspective.
 
     Attributes:
@@ -48,23 +47,31 @@ class MeshData:
             sorted by the (first) vertex index.
     """
 
-    vertices: jtFloat[jax.Array | npt.NDArray, "num_vertices dim"]
-    simplices: jtInt[jax.Array | npt.NDArray, "num_simplices 3"]
-    adjacency_data: jtInt[jax.Array | npt.NDArray, "num_incidences 4"] = field(init=False)
-    num_vertices: int = field(init=False)
-    num_simplices: int = field(init=False)
+    vertices: jax.Array
+    simplices: jax.Array
+    adjacency_data: jax.Array
+    num_vertices: int
+    num_simplices: int
 
-    def __post_init__(self) -> None:
-        """Initialize data structures and convert to JAX arrays."""
-        self.num_vertices = self.vertices.shape[0]
-        self.num_simplices = self.simplices.shape[0]
-        self.adjacency_data = get_adjacency_data(self.simplices, self.num_vertices)
-        self.vertices = jnp.array(self.vertices, dtype=jnp.float32)
-        self.simplices = jnp.array(self.simplices, dtype=jnp.int32)
+    def __init__(
+        self,
+        vertices: jtFloat[jax.Array | npt.NDArray, "num_vertices dim"],
+        simplices: jtInt[jax.Array | npt.NDArray, "num_simplices 3"],
+    ) -> None:
+        """Compute adjacency data and convert to JAX arrays.
+
+        Args:
+            vertices (jax.Array | npt.NDArray): Vertex coordinates
+            simplices (jax.Array | npt.NDArray): Vertex indices of all simplices
+        """
+        self.num_vertices = vertices.shape[0]
+        self.num_simplices = simplices.shape[0]
+        self.adjacency_data = get_adjacency_data(simplices, self.num_vertices)
+        self.vertices = jnp.array(vertices, dtype=jnp.float32)
+        self.simplices = jnp.array(simplices, dtype=jnp.int32)
 
 
-@dataclass
-class InitialSites:
+class InitialSites(eqx.Module):
     """Initial site info.
 
     For a unique solution of the state-constrained Eikonal equation, the solution values need to be
@@ -77,13 +84,22 @@ class InitialSites:
         values (jax.Array | npt.NDArray): The values of the initial sites.
     """
 
-    inds: jtInt[jax.Array | npt.NDArray, "num_initial_sites"] | Iterable
-    values: jtFloat[jax.Array | npt.NDArray, "num_initial_sites"] | Iterable
+    inds: jax.Array
+    values: jax.Array
 
-    def __post_init__(self) -> None:
-        """Convert to jax arrays."""
-        self.inds = jnp.array(self.inds, dtype=jnp.int32)
-        self.values = jnp.array(self.values, dtype=jnp.float32)
+    def __init__(
+        self,
+        inds: jtInt[jax.Array | npt.NDArray, "num_initial_sites"] | Iterable,
+        values: jtFloat[jax.Array | npt.NDArray, "num_initial_sites"] | Iterable,
+    ) -> None:
+        """Convert to jax arrays.
+
+        Args:
+            inds (jax.Array | npt.NDArray | Iterable): Vertex indices of the initial sites
+            values (jax.Array | npt.NDArray | Iterable): Values at the initial sites
+        """
+        self.inds = jnp.array(inds, dtype=jnp.int32)
+        self.values = jnp.array(values, dtype=jnp.float32)
 
 
 # ==================================================================================================
