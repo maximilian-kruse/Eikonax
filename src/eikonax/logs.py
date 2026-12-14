@@ -12,6 +12,7 @@ Classes:
 
 import logging
 import sys
+import weakref
 from collections.abc import Iterable
 from dataclasses import dataclass
 from numbers import Real
@@ -58,10 +59,14 @@ class Logger:
     [`LogValue`][eikonax.logs.LogValue] objects and logs them with the given values and string
     formats.
 
+    A logfile stays open as long as the logger exists. It is closed by `close`, or at the latest
+    when the logger is garbage-collected. After closing, the logger is silent.
+
     Methods:
         log: Log the values in the log_values list
         header: Log the header of the log table
         info: Log a message to the console and/or logfile
+        close: Close the logfile and release all handlers
     """
 
     # ----------------------------------------------------------------------------------------------
@@ -95,6 +100,19 @@ class Logger:
             file_handler.setFormatter(formatter)
             file_handler.setLevel(logging.INFO)
             self._pylogger.addHandler(file_handler)
+
+        # The finalizer must not reference the logger itself, only the handlers
+        self._finalizer = weakref.finalize(self, _close_handlers, tuple(self._pylogger.handlers))
+
+    # ----------------------------------------------------------------------------------------------
+    def close(self) -> None:
+        """Close the logfile and remove all handlers, so that the logger is silent afterwards.
+
+        Calling this method more than once is safe.
+        """
+        self._finalizer()
+        for handler in tuple(self._pylogger.handlers):
+            self._pylogger.removeHandler(handler)
 
     # ----------------------------------------------------------------------------------------------
     def log(self, log_values: Iterable[LogValue]) -> None:
@@ -132,3 +150,10 @@ class Logger:
             message (str): Message to log
         """
         self._pylogger.info(message)
+
+
+# --------------------------------------------------------------------------------------------------
+def _close_handlers(handlers: Iterable[logging.Handler]) -> None:
+    """Close log handlers, which releases the logfile."""
+    for handler in handlers:
+        handler.close()

@@ -29,7 +29,7 @@ from . import solver, tensorfield
 
 # ==================================================================================================
 def finite_diff_1_forward(
-    func: Callable[[jtReal[npt.NDArray, "M"]], jtReal[npt.NDArray, "M"]],
+    func: Callable[[jtReal[npt.NDArray, "M"]], jtReal[npt.NDArray, "N"]],
     eval_point: jtReal[npt.NDArray, "M"],
     step_width: Real,
     index: int,
@@ -65,9 +65,9 @@ def finite_diff_1_forward(
 
 # --------------------------------------------------------------------------------------------------
 def finite_diff_1_backward(
-    func: Callable[[jtReal[npt.NDArray, "M"]], jtReal[npt.NDArray, "M"]],
+    func: Callable[[jtReal[npt.NDArray, "M"]], jtReal[npt.NDArray, "N"]],
     eval_point: jtReal[npt.NDArray, "M"],
-    step_width: float,
+    step_width: Real,
     index: int,
 ) -> jtReal[npt.NDArray, "N"]:
     r"""Backward finite difference approximation of a first order derivative.
@@ -101,9 +101,9 @@ def finite_diff_1_backward(
 
 # --------------------------------------------------------------------------------------------------
 def finite_diff_1_central(
-    func: Callable[[jtReal[npt.NDArray, "M"]], jtReal[npt.NDArray, "M"]],
+    func: Callable[[jtReal[npt.NDArray, "M"]], jtReal[npt.NDArray, "N"]],
     eval_point: jtReal[npt.NDArray, "M"],
-    step_width: float,
+    step_width: Real,
     index: int,
 ) -> jtReal[npt.NDArray, "N"]:
     r"""Central finite difference approximation of a first order derivative.
@@ -164,7 +164,7 @@ def compute_fd_jacobian(
     tensor_field: tensorfield.TensorField,
     stencil: Callable,
     eval_point: jtReal[npt.NDArray | jax.Array, "M"],
-    step_width: float,
+    step_width: Real,
 ) -> jtReal[npt.NDArray, "N M"]:
     r"""Finite Difference Jacobian.
 
@@ -181,7 +181,7 @@ def compute_fd_jacobian(
             `finite_diff_1_forward`, `finite_diff_1_backward`, or `finite_diff_1_central` of this
             module, called as `stencil(func, eval_point, step_width, index)`
         eval_point (npt.NDArray): Parameter vector at which to approximate derivative
-        step_width (float): Step width in FD stencil
+        step_width (Real): Step width in FD stencil
 
     Returns:
         npt.NDArray: (Dense) Jacobian matrix with shape (N, M)

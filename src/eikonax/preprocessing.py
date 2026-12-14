@@ -13,8 +13,8 @@ Functions:
     get_adjacency_data: Preprocess mesh data for a vertex-centered evaluation.
 """
 
-from collections.abc import Iterable
-from numbers import Real
+from collections.abc import Sequence
+from numbers import Integral, Real
 from typing import Annotated
 
 import equinox as eqx
@@ -92,14 +92,14 @@ class InitialSites(eqx.Module):
 
     def __init__(
         self,
-        inds: jtInt[jax.Array | npt.NDArray, "num_initial_sites"] | Iterable,
-        values: jtFloat[jax.Array | npt.NDArray, "num_initial_sites"] | Iterable,
+        inds: jtInt[jax.Array | npt.NDArray, "num_initial_sites"] | Sequence[Integral],
+        values: jtFloat[jax.Array | npt.NDArray, "num_initial_sites"] | Sequence[Real],
     ) -> None:
         """Convert to jax arrays.
 
         Args:
-            inds (jax.Array | npt.NDArray | Iterable): Vertex indices of the initial sites
-            values (jax.Array | npt.NDArray | Iterable): Values at the initial sites
+            inds (jax.Array | npt.NDArray | Sequence[int]): Vertex indices of the initial sites
+            values (jax.Array | npt.NDArray | Sequence[float]): Values at the initial sites
 
         Raises:
             ValueError: If there is no initial site, or if a vertex index appears more than once.
@@ -114,8 +114,8 @@ class InitialSites(eqx.Module):
 
 # ==================================================================================================
 def create_test_mesh(
-    mesh_bounds_x: Annotated[Iterable[Real], Is[lambda x: len(x) == 2]],
-    mesh_bounds_y: Annotated[Iterable[Real], Is[lambda x: len(x) == 2]],
+    mesh_bounds_x: Annotated[Sequence[Real] | npt.NDArray, Is[lambda x: len(x) == 2]],
+    mesh_bounds_y: Annotated[Sequence[Real] | npt.NDArray, Is[lambda x: len(x) == 2]],
     num_points_x: Annotated[int, Is[lambda x: x >= 2]],
     num_points_y: Annotated[int, Is[lambda x: x >= 2]],
 ) -> tuple[jtFloat[npt.NDArray, "num_vertices dim"], jtInt[npt.NDArray, "num_simplices 3"]]:
@@ -126,10 +126,10 @@ def create_test_mesh(
     triangulation.
 
     Args:
-        mesh_bounds_x (Iterable[Real]): Lower and upper mesh bound for x-direction, exactly two
-            values
-        mesh_bounds_y (Iterable[Real]): Lower and upper mesh bound for y-direction, exactly two
-            values
+        mesh_bounds_x (Sequence[Real] | npt.NDArray): Lower and upper mesh bound for
+            x-direction, exactly two values
+        mesh_bounds_y (Sequence[Real] | npt.NDArray): Lower and upper mesh bound for
+            y-direction, exactly two values
         num_points_x (int): Number of vertices for x-direction, at least two
         num_points_y (int): Number of vertices for y-direction, at least two
 

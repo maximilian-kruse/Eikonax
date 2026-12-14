@@ -1,3 +1,4 @@
+import gc
 import logging as pylogging
 
 from eikonax import logs
@@ -67,3 +68,28 @@ def test_logger_does_not_propagate_to_root_logger(caplog):
     with caplog.at_level(pylogging.DEBUG):
         logger.info("private")
     assert "private" not in caplog.text
+
+
+# --------------------------------------------------------------------------------------------------
+def test_close_releases_logfile_and_silences_logger(tmp_path):
+    logfile_path = tmp_path / "run.log"
+    logger = logs.Logger(logs.LoggerSettings(log_to_console=False, logfile_path=logfile_path))
+    handler = logger._pylogger.handlers[0]
+    logger.info("before")
+    logger.close()
+    assert handler.stream is None  # file is closed
+    logger.info("after")  # silent, and does not reopen the file
+    logger.close()  # closing twice is safe
+    assert logfile_path.read_text() == "before\n"
+
+
+# --------------------------------------------------------------------------------------------------
+def test_unclosed_logger_releases_logfile_when_garbage_collected(tmp_path):
+    logger = logs.Logger(
+        logs.LoggerSettings(log_to_console=False, logfile_path=tmp_path / "run.log")
+    )
+    handler = logger._pylogger.handlers[0]
+    assert handler.stream is not None
+    del logger
+    gc.collect()
+    assert handler.stream is None

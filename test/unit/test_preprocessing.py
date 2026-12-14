@@ -75,3 +75,20 @@ def test_initial_sites_reject_duplicate_vertex_indices():
     with pytest.raises(ValueError, match="unique"):
         preprocessing.InitialSites(inds=(3, 5, 3), values=(0.0, 0.1, 0.2))
     preprocessing.InitialSites(inds=(3, 5), values=(0.0, 0.1))  # unique indices are fine
+
+
+# --------------------------------------------------------------------------------------------------
+@pytest.mark.parametrize("sequence_type", [list, tuple, np.array])
+def test_sequence_inputs_are_accepted(sequence_type):
+    sites = preprocessing.InitialSites(inds=sequence_type([3, 5]), values=sequence_type([0.0, 0.1]))
+    np.testing.assert_array_equal(sites.inds, [3, 5])
+    vertices, _ = preprocessing.create_test_mesh(sequence_type([0, 1]), sequence_type([0, 2]), 3, 3)
+    assert vertices[:, 1].max() == 2
+
+
+# --------------------------------------------------------------------------------------------------
+def test_one_shot_iterators_are_rejected_by_the_type_check():
+    with pytest.raises(BeartypeCallHintViolation):
+        preprocessing.InitialSites(inds=iter((3, 5)), values=(0.0, 0.1))
+    with pytest.raises(BeartypeCallHintViolation):
+        preprocessing.create_test_mesh(iter((0, 1)), (0, 1), 3, 3)
