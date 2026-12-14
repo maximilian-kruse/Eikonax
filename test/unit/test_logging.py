@@ -1,23 +1,6 @@
 import logging as pylogging
-import types
-
-import pytest
 
 from eikonax import logging
-
-
-@pytest.fixture(autouse=True)
-def isolated_python_logger(monkeypatch):
-    """Give every `Logger` a fresh, parentless Python logger.
-
-    `Logger` only attaches handlers if its Python logger has none, including inherited ones, and
-    pytest installs handlers on the root logger. A standalone logger makes the setup deterministic.
-    Only the reference inside `eikonax.logging` is replaced, not the standard library module.
-    """
-    patched_module = types.ModuleType("patched_logging")
-    patched_module.__dict__.update(vars(pylogging))
-    patched_module.getLogger = lambda name: pylogging.Logger(name, level=pylogging.DEBUG)  # noqa: LOG001
-    monkeypatch.setattr(logging, "logging", patched_module)
 
 
 # --------------------------------------------------------------------------------------------------
@@ -55,3 +38,32 @@ def test_logger_without_handlers_is_silent(capsys):
     captured = capsys.readouterr()
     assert captured.out == ""
     assert captured.err == ""
+
+
+# --------------------------------------------------------------------------------------------------
+def test_loggers_are_independent_of_each_other(tmp_path):
+    first_path, second_path = tmp_path / "first.log", tmp_path / "second.log"
+    first = logging.Logger(logging.LoggerSettings(log_to_console=False, logfile_path=first_path))
+    second = logging.Logger(logging.LoggerSettings(log_to_console=False, logfile_path=second_path))
+    first.info("for first")
+    second.info("for second")
+    assert first_path.read_text().splitlines() == ["for first"]
+    assert second_path.read_text().splitlines() == ["for second"]
+
+
+# --------------------------------------------------------------------------------------------------
+def test_logger_works_with_handlers_on_root_logger(tmp_path, capsys):
+    """Root handlers (Jupyter, pytest, basicConfig) must not matter."""
+    logfile_path = tmp_path / "run.log"
+    logger = logging.Logger(logging.LoggerSettings(log_to_console=True, logfile_path=logfile_path))
+    logger.info("message")
+    assert logfile_path.read_text().splitlines() == ["message"]
+    assert capsys.readouterr().out.splitlines() == ["message"]
+
+
+# --------------------------------------------------------------------------------------------------
+def test_logger_does_not_propagate_to_root_logger(caplog):
+    logger = logging.Logger(logging.LoggerSettings(log_to_console=False, logfile_path=None))
+    with caplog.at_level(pylogging.DEBUG):
+        logger.info("private")
+    assert "private" not in caplog.text

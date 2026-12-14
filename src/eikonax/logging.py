@@ -52,8 +52,9 @@ class Logger:
     """Custom logger class.
 
     This class is a minimal wrapper around the Python logger class. It provides handles for logging
-    to the console or a file, depending on the user settings. The class's main interface is the
-    [`log`][eikonax.logging.Logger.log] method, which takes a list of
+    to the console or a file, depending on the user settings. Each instance owns its Python logger,
+    so that several loggers, e.g., with different logfiles, do not interfere. The class's main
+    interface is the [`log`][eikonax.logging.Logger.log] method, which takes a list of
     [`LogValue`][eikonax.logging.LogValue] objects and logs them with the given values and string
     formats.
 
@@ -76,26 +77,24 @@ class Logger:
         Args:
             logger_settings (LoggerSettings): Settings for initialization, see `LoggerSettings`
         """
-        self._pylogger = logging.getLogger(__name__)
-        self._pylogger.setLevel(logging.DEBUG)
+        # A standalone logger is neither registered globally nor attached to the logger hierarchy.
+        # Every Logger thus owns its handlers, and is independent of other Eikonax loggers and of
+        # the logging configuration of the application (root handlers, e.g. in Jupyter or pytest).
+        self._pylogger = logging.Logger(f"{__name__}.{id(self)}", level=logging.DEBUG)  # noqa: LOG001
         formatter = logging.Formatter("%(message)s")
 
-        if not self._pylogger.hasHandlers():
-            if logger_settings.log_to_console:
-                console_handler = logging.StreamHandler(sys.stdout)
-                console_handler.setLevel(logging.INFO)
-                console_handler.setFormatter(formatter)
-                self._pylogger.addHandler(console_handler)
+        if logger_settings.log_to_console:
+            console_handler = logging.StreamHandler(sys.stdout)
+            console_handler.setLevel(logging.INFO)
+            console_handler.setFormatter(formatter)
+            self._pylogger.addHandler(console_handler)
 
-            if logger_settings.logfile_path is not None:
-                logger_settings.logfile_path.parent.mkdir(parents=True, exist_ok=True)
-                file_handler = logging.FileHandler(
-                    logger_settings.logfile_path,
-                    mode="w",
-                )
-                file_handler.setFormatter(formatter)
-                file_handler.setLevel(logging.INFO)
-                self._pylogger.addHandler(file_handler)
+        if logger_settings.logfile_path is not None:
+            logger_settings.logfile_path.parent.mkdir(parents=True, exist_ok=True)
+            file_handler = logging.FileHandler(logger_settings.logfile_path, mode="w")
+            file_handler.setFormatter(formatter)
+            file_handler.setLevel(logging.INFO)
+            self._pylogger.addHandler(file_handler)
 
     # ----------------------------------------------------------------------------------------------
     def log(self, log_values: Iterable[LogValue]) -> None:
