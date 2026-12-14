@@ -187,24 +187,25 @@ def _autodiff_selected_candidate_derivatives(
     )
     partial_solution = np.zeros((num_vertices, num_vertices))
     partial_tensor = np.zeros((num_vertices, num_simplices, dim, dim))
+    all_adjacency_data = np.asarray(mesh_data.adjacency_data)
     for i in range(num_vertices):
-        adjacency = mesh_data.adjacency_data[i]
+        vertex_adjacency = jnp.asarray(all_adjacency_data[all_adjacency_data[:, 0] == i])
         candidates = np.asarray(
-            corefunctions.compute_vertex_update_candidates(
-                solution, tensor_field, adjacency, mesh_data.vertices, update_rule
+            corefunctions.compute_update_candidates(
+                solution, tensor_field, vertex_adjacency, mesh_data.vertices, update_rule
             )
         )
-        simplex, candidate = np.unravel_index(np.argmin(candidates), candidates.shape)
+        row, candidate = np.unravel_index(np.argmin(candidates), candidates.shape)
 
         def selected_update(
             u: jax.Array,
             tensors: jax.Array,
-            simplex: int = simplex,
+            row: int = row,
             candidate: int = candidate,
-            adjacency: jax.Array = adjacency,
+            vertex_adjacency: jax.Array = vertex_adjacency,
         ) -> jax.Array:
             update_candidates, _ = corefunctions.compute_update_candidates_from_adjacent_simplex(
-                u, tensors, adjacency[simplex], mesh_data.vertices, update_rule
+                u, tensors, vertex_adjacency[row], mesh_data.vertices, update_rule
             )
             return update_candidates[candidate]
 
@@ -253,11 +254,11 @@ def test_soft_update_partial_derivatives_include_update_parameter_sensitivity(or
     assert np.isfinite(expected_tensor).all()
     output_solution = linalg.convert_to_scipy_sparse(partial_solution).toarray()
     output_tensor = np.zeros_like(expected_tensor)
-    adjacent_simplices = np.asarray(mesh_data.adjacency_data[..., 3])
-    for i, j in zip(*np.nonzero(adjacent_simplices >= 0), strict=True):
-        output_tensor[i, adjacent_simplices[i, j]] += np.asarray(
-            partial_tensor.derivative_values[i, j]
-        )
+    np.add.at(
+        output_tensor,
+        (np.asarray(partial_tensor.vertex_inds), np.asarray(partial_tensor.simplex_inds)),
+        np.asarray(partial_tensor.derivative_values),
+    )
     np.testing.assert_allclose(
         output_solution,
         expected_solution,

@@ -54,7 +54,7 @@ class PartialDerivator(eqx.Module):
     _num_vertices: int
     _num_simplices: int
     _vertices: jtFloat[jax.Array, "num_vertices dim"]
-    _adjacency_data: jtInt[jax.Array, "num_vertices max_num_adjacent_simplices 4"]
+    _adjacency_data: jtInt[jax.Array, "num_incidences 4"]
     _initial_site_inds: jtInt[jax.Array, "num_initial_sites"]
     _update_rule: corefunctions.AbstractUpdateRule
 
@@ -119,8 +119,8 @@ class PartialDerivator(eqx.Module):
                 [`convert_to_scipy_sparse`][eikonax.linalg.convert_to_scipy_sparse] method.
                 G_u corresponds to a square operator of shape (N_V, N_V). G_M is returned as a
                 [`DerivatorSparseTensor`][eikonax.linalg.DerivatorSparseTensor] holding the
-                per-vertex derivative values with shape (N_V, N_S_adj, d, d) and index
-                information for adjacent simplices.
+                derivative values of all incidences of vertices and adjacent simplices with shape
+                (N_I, d, d), along with vertex and simplex indices.
         """
         solution_vector = jnp.array(solution_vector, dtype=jnp.float32)
         tensor_field = jnp.array(tensor_field, dtype=jnp.float32)
@@ -141,22 +141,19 @@ class PartialDerivator(eqx.Module):
     # ----------------------------------------------------------------------------------------------
     def _process_partial_derivative_solution(
         self,
-        partial_derivative_solution: jtFloat[
-            jax.Array, "num_vertices max_num_adjacent_simplices 2"
-        ],
+        partial_derivative_solution: jtFloat[jax.Array, "num_incidences 2"],
     ) -> linalg.EikonaxSparseMatrix:
-        """Convert dense partial derivatives into the project's sparse matrix representation.
+        """Convert partial derivatives into the project's sparse matrix representation.
 
-        This method transforms the dense vertex-wise derivative array into an
+        This method transforms the incidence-wise derivative array into an
         [`EikonaxSparseMatrix`][eikonax.linalg.EikonaxSparseMatrix] by extracting row indices,
         column indices, and values. Derivatives at initial/boundary sites are zeroed out since
         these vertices have fixed values.
 
         Args:
-            partial_derivative_solution (jax.Array): Dense array of shape
-                (num_vertices, max_num_adjacent_simplices, 2). The last axis contains the
-                derivative contributions for the two neighboring vertices participating in each
-                local Godunov update stencil.
+            partial_derivative_solution (jax.Array): Array of shape (num_incidences, 2). The last
+                axis contains the derivative contributions for the two neighboring vertices
+                participating in each local Godunov update stencil.
 
         Returns:
             eikonax.linalg.EikonaxSparseMatrix: Sparse container representing the partial
@@ -164,17 +161,15 @@ class PartialDerivator(eqx.Module):
                 to a SciPy sparse array via
                 [`convert_to_scipy_sparse`][eikonax.linalg.convert_to_scipy_sparse].
         """
-        partial_derivative_solution = partial_derivative_solution.at[
-            self._initial_site_inds, ...
-        ].set(0.0)
-        max_num_adjacent_vertices = self._adjacency_data.shape[1]
-        row_inds = jnp.repeat(jnp.arange(self._num_vertices), 2 * max_num_adjacent_vertices)
-        col_inds = self._adjacency_data[..., 1:3].flatten()
-        values = partial_derivative_solution.flatten()
+        vertex_inds = self._adjacency_data[:, 0]
+        is_initial_site = jnp.isin(vertex_inds, self._initial_site_inds)
+        partial_derivative_solution = jnp.where(
+            is_initial_site[:, None], 0.0, partial_derivative_solution
+        )
         eikonax_sparse_matrix = linalg.EikonaxSparseMatrix(
-            row_inds=row_inds,
-            col_inds=col_inds,
-            values=values,
+            row_inds=jnp.repeat(vertex_inds, 2),
+            col_inds=self._adjacency_data[:, 1:3].flatten(),
+            values=partial_derivative_solution.flatten(),
             shape=(self._num_vertices, self._num_vertices),
         )
         return eikonax_sparse_matrix
@@ -182,32 +177,33 @@ class PartialDerivator(eqx.Module):
     # ----------------------------------------------------------------------------------------------
     def _process_partial_derivative_parameter(
         self,
-        partial_derivative_parameter: jtFloat[
-            jax.Array, "num_vertices max_num_adjacent_simplices dim dim"
-        ],
+        partial_derivative_parameter: jtFloat[jax.Array, "num_incidences dim dim"],
     ) -> linalg.DerivatorSparseTensor:
         """Package the parameter derivative tensor into DerivatorSparseTensor.
 
-        This method wraps the dense tensor of parameter derivatives (with respect to the metric
-        tensor field) into the project's sparse tensor data structure, which pairs the derivative
-        values with simplex adjacency information.
+        This method wraps the tensor of parameter derivatives (with respect to the metric tensor
+        field) into the project's sparse tensor data structure, which pairs the derivative values
+        with vertex and simplex indices. Derivatives at initial/boundary sites are zeroed out.
 
         Args:
-            partial_derivative_parameter (jax.Array): Dense array of shape
-                (num_vertices, max_num_adjacent_simplices, dim, dim). Contains the partial
-                derivatives of the update operator with respect to the metric tensor components
-                of each adjacent simplex.
+            partial_derivative_parameter (jax.Array): Array of shape (num_incidences, dim, dim).
+                Contains the partial derivatives of the update operator with respect to the metric
+                tensor components of each adjacent simplex.
 
         Returns:
-            eikonax.linalg.DerivatorSparseTensor: Sparse tensor wrapper holding derivative values
-                and simplex connectivity metadata from ``self._adjacency_data``.
+            eikonax.linalg.DerivatorSparseTensor: Sparse tensor holding the derivative values
+                along with the vertex and simplex index of each incidence.
         """
-        partial_derivative_parameter = partial_derivative_parameter.at[
-            self._initial_site_inds, ...
-        ].set(0.0)
+        vertex_inds = self._adjacency_data[:, 0]
+        is_initial_site = jnp.isin(vertex_inds, self._initial_site_inds)
+        partial_derivative_parameter = jnp.where(
+            is_initial_site[:, None, None], 0.0, partial_derivative_parameter
+        )
         derivator_sparse_tensor = linalg.DerivatorSparseTensor(
             derivative_values=partial_derivative_parameter,
-            adjacent_simplex_data=self._adjacency_data[..., 3],
+            vertex_inds=vertex_inds,
+            simplex_inds=self._adjacency_data[:, 3],
+            num_vertices=self._num_vertices,
         )
         return derivator_sparse_tensor
 
@@ -218,147 +214,60 @@ class PartialDerivator(eqx.Module):
         solution_vector: jtFloat[jax.Array, "num_vertices"],
         tensor_field: jtFloat[jax.Array, "num_simplices dim dim"],
     ) -> tuple[
-        jtFloat[jax.Array, "num_vertices max_num_adjacent_simplices 2"],
-        jtFloat[jax.Array, "num_vertices max_num_adjacent_simplices dim dim"],
+        jtFloat[jax.Array, "num_incidences 2"], jtFloat[jax.Array, "num_incidences dim dim"]
     ]:
-        """Compute partial derivatives of the global update operator.
+        """Compute the partial derivatives of the update of every vertex for every incidence.
 
-        The method is a jitted and vectorized call to the
-        [`_compute_vertex_partial_derivative`][eikonax.derivator.PartialDerivator._compute_vertex_partial_derivatives]
-        method.
+        For every incidence of a vertex and an adjacent simplex, the derivatives of all update
+        candidates are computed. The vertex update is the minimum over all candidates of all its
+        incidences, so only minimal candidates contribute. If several candidates attain the
+        minimum, the derivatives are averaged, as the minimum is not differentiable in that case.
+        The minima and the averaging are evaluated with segment operations over the vertices.
 
         Args:
-            solution_vector (jax.Array): Global solution vector
-            tensor_field (jax.Array): Global parameter tensor field
+            solution_vector (jax.Array): Current solution
+            tensor_field (jax.Array): Parameter field
 
         Returns:
-            tuple[jax.Array, jax.Array]: Raw data for partial derivatives, with shapes
-                (N, num_adjacent_simplices, 2) and (N, num_adjacent_simplices, dim, dim)
+            tuple[jax.Array, jax.Array]: Partial derivatives w.r.t. the two other vertices of the
+                triangle, and w.r.t. the tensor of the triangle, for every incidence
         """
-        global_partial_derivative_function = jax.vmap(
-            self._compute_vertex_partial_derivatives,
-            in_axes=(None, None, 0),
+        vertex_inds = self._adjacency_data[:, 0]
+        update_candidates = corefunctions.compute_update_candidates(
+            solution_vector, tensor_field, self._adjacency_data, self._vertices, self._update_rule
         )
-        partial_derivative_solution, partial_derivative_parameter = (
-            global_partial_derivative_function(solution_vector, tensor_field, self._adjacency_data)
+        grad_update_solution_candidates, grad_update_parameter_candidates = jax.vmap(
+            self._compute_partial_derivative_candidates_from_adjacent_simplex,
+            in_axes=(None, None, 0),
+        )(solution_vector, tensor_field, self._adjacency_data)
+
+        vertex_min = jax.ops.segment_min(
+            jnp.min(update_candidates, axis=1),
+            vertex_inds,
+            num_segments=self._num_vertices,
+            indices_are_sorted=True,
+        )
+        is_minimal = update_candidates == vertex_min[vertex_inds][:, None]
+        num_minimal = jax.ops.segment_sum(
+            jnp.sum(is_minimal, axis=1),
+            vertex_inds,
+            num_segments=self._num_vertices,
+            indices_are_sorted=True,
+        )
+        weights = jnp.where(is_minimal, 1.0 / num_minimal[vertex_inds][:, None], 0.0)
+
+        # Select before multiplying, derivatives of non-minimal candidates are not meaningful
+        partial_derivative_solution = jnp.sum(
+            weights[..., None]
+            * jnp.where(is_minimal[..., None], grad_update_solution_candidates, 0.0),
+            axis=1,
+        )
+        partial_derivative_parameter = jnp.sum(
+            weights[..., None, None]
+            * jnp.where(is_minimal[..., None, None], grad_update_parameter_candidates, 0.0),
+            axis=1,
         )
         return partial_derivative_solution, partial_derivative_parameter
-
-    # ----------------------------------------------------------------------------------------------
-    def _compute_vertex_partial_derivatives(
-        self,
-        solution_vector: jtFloat[jax.Array, "num_vertices"],
-        tensor_field: jtFloat[jax.Array, "num_simplices dim dim"],
-        adjacency_data: jtInt[jax.Array, "max_num_adjacent_simplices 4"],
-    ) -> tuple[
-        jtFloat[jax.Array, "max_num_adjacent_simplices 2"],
-        jtFloat[jax.Array, "max_num_adjacent_simplices dim dim"],
-    ]:
-        """Compute partial derivatives for the update of a single vertex.
-
-        The method computes candidates for all respective subterms through calls to further methods.
-        These candidates are filtered for feasibility by means of JAX filters.
-        The softmin function (and its gradient) is applied to the directions of all optimal
-        updates to ensure differentiability, other contributions are discarded.
-        Lastly, the evaluated contributions are combined according to the form of the
-        "total differential" for the partial derivatives.
-
-        Args:
-            solution_vector (jax.Array): Global solution vector
-            tensor_field (jax.Array): Global parameter tensor field
-            adjacency_data (jax.Array): Adjacency data for the vertex under consideration
-
-        Returns:
-            tuple[jax.Array, jax.Array]: Partial derivatives for the given vertex
-        """
-        max_num_adjacent_simplices = adjacency_data.shape[0]
-        tensor_dim = tensor_field.shape[1]
-        assert adjacency_data.shape == (max_num_adjacent_simplices, 4), (
-            f"node-level adjacency data needs to have shape ({max_num_adjacent_simplices}, 4), "
-            f"but has shape {adjacency_data.shape}"
-        )
-
-        vertex_update_candidates = corefunctions.compute_vertex_update_candidates(
-            solution_vector,
-            tensor_field,
-            adjacency_data,
-            self._vertices,
-            self._update_rule,
-        )
-        grad_update_solution_candidates, grad_update_parameter_candidates = (
-            self._compute_vertex_partial_derivative_candidates(
-                solution_vector, tensor_field, adjacency_data
-            )
-        )
-        min_value, grad_update_solution_candidates, grad_update_parameter_candidates = (
-            self._filter_candidates(
-                vertex_update_candidates,
-                grad_update_solution_candidates,
-                grad_update_parameter_candidates,
-            )
-        )
-        average_grad = corefunctions.grad_average(
-            vertex_update_candidates.flatten(), min_value
-        ).reshape(vertex_update_candidates.shape)
-
-        grad_update_solution = jnp.zeros((max_num_adjacent_simplices, 2))
-        grad_update_parameter = jnp.zeros((max_num_adjacent_simplices, tensor_dim, tensor_dim))
-        for i in range(max_num_adjacent_simplices):
-            grad_update_solution = grad_update_solution.at[i, :].set(
-                jnp.tensordot(average_grad[i, :], grad_update_solution_candidates[i, ...], axes=1)
-            )
-            grad_update_parameter = grad_update_parameter.at[i, ...].set(
-                jnp.tensordot(average_grad[i, :], grad_update_parameter_candidates[i, ...], axes=1)
-            )
-
-        return grad_update_solution, grad_update_parameter
-
-    # ----------------------------------------------------------------------------------------------
-    def _compute_vertex_partial_derivative_candidates(
-        self,
-        solution_vector: jtFloat[jax.Array, "num_vertices"],
-        tensor_field: jtFloat[jax.Array, "num_simplices dim dim"],
-        adjacency_data: jtInt[jax.Array, "max_num_adjacent_simplices 4"],
-    ) -> tuple[
-        jtFloat[jax.Array, "max_num_adjacent_simplices 4 2"],
-        jtFloat[jax.Array, "max_num_adjacent_simplices 4 dim dim"],
-    ]:
-        """Compute partial derivatives corresponding to potential update candidates for a vertex.
-
-        Update candidates and corresponding derivatives are computed for all adjacent simplices,
-        and for all possible update parameters per simplex.
-
-        Args:
-            solution_vector (jax.Array): Global solution vector
-            tensor_field (jax.Array): Global parameter field
-            adjacency_data (jax.Array): Adjacency data for the given vertex
-
-        Returns:
-            tuple[jax.Array, jax.Array]: Candidates for partial derivatives
-        """
-        max_num_adjacent_simplices = adjacency_data.shape[0]
-        tensor_dim = tensor_field.shape[1]
-        grad_update_solution_candidates = jnp.zeros(
-            (max_num_adjacent_simplices, 4, 2), dtype=jnp.float32
-        )
-        grad_update_parameter_candidates = jnp.zeros(
-            (max_num_adjacent_simplices, 4, tensor_dim, tensor_dim), dtype=jnp.float32
-        )
-
-        for i, indices in enumerate(adjacency_data):
-            partial_solution, partial_parameter = (
-                self._compute_partial_derivative_candidates_from_adjacent_simplex(
-                    solution_vector, tensor_field, indices
-                )
-            )
-            grad_update_solution_candidates = grad_update_solution_candidates.at[i, ...].set(
-                partial_solution
-            )
-            grad_update_parameter_candidates = grad_update_parameter_candidates.at[i, ...].set(
-                partial_parameter
-            )
-
-        return grad_update_solution_candidates, grad_update_parameter_candidates
 
     # ----------------------------------------------------------------------------------------------
     def _compute_partial_derivative_candidates_from_adjacent_simplex(
@@ -410,50 +319,6 @@ class PartialDerivator(eqx.Module):
                 update_partial_lambda * lambda_partial_parameter[i, ...] + update_partial_parameter
             )
         return grad_update_solution, grad_update_parameter
-
-    # ----------------------------------------------------------------------------------------------
-    @staticmethod
-    def _filter_candidates(
-        vertex_update_candidates: jtFloat[jax.Array, "max_num_adjacent_simplices 4"],
-        grad_update_solution_candidates: jtFloat[jax.Array, "max_num_adjacent_simplices 4 2"],
-        grad_update_parameter_candidates: jtFloat[
-            jax.Array, "max_num_adjacent_simplices 4 dim dim"
-        ],
-    ) -> tuple[
-        jtFloat[jax.Array, ""],
-        jtFloat[jax.Array, "max_num_adjacent_simplices 4 2"],
-        jtFloat[jax.Array, "max_num_adjacent_simplices 4 dim dim"],
-    ]:
-        """Mask irrelevant derivative candidates so that they are discarded later.
-
-        Values are masked by setting them to zero or infinity, depending on the routine in which
-        they are utilized later. Partial derivatives are only relevant if the corresponding update
-        corresponds to an optimal path.
-
-        Args:
-            vertex_update_candidates (jax.Array): Update candidates for a given vertex
-            grad_update_solution_candidates (jax.Array): Partial derivative candidates w.r.t. the
-                solution vector
-            grad_update_parameter_candidates (jax.Array): Partial derivative candidates w.r.t. the
-                parameter field
-
-        Returns:
-            tuple[jax.Array, jax.Array, jax.Array]: Optimal update value, masked partial
-                derivatives
-        """
-        min_value = jnp.min(vertex_update_candidates)
-        min_candidate_mask = jnp.where(vertex_update_candidates == min_value, 1, 0)
-        vertex_update_candidates = jnp.where(
-            min_candidate_mask == 1, vertex_update_candidates, jnp.inf
-        )
-        grad_update_solution_candidates = jnp.where(
-            min_candidate_mask[..., None] == 1, grad_update_solution_candidates, 0
-        )
-        grad_update_parameter_candidates = jnp.where(
-            min_candidate_mask[..., None, None] == 1, grad_update_parameter_candidates, 0
-        )
-
-        return min_value, grad_update_solution_candidates, grad_update_parameter_candidates
 
     # ----------------------------------------------------------------------------------------------
     def _compute_lambda_grad(

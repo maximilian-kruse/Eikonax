@@ -15,8 +15,7 @@ Functions:
     SoftUpdateRule: Map update parameters smoothly to the feasible interval
     compute_update_candidates_from_adjacent_simplex: Compute all possible update candidates from an
         adjacent triangle.
-    compute_vertex_update_candidates: Compute all update candidates for a given vertex.
-    grad_average: JAX-compatible computation of the gradient of the average function.
+    compute_update_candidates: Compute all update candidates for all vertices.
 """
 
 from abc import abstractmethod
@@ -406,7 +405,7 @@ class SoftUpdateRule(AbstractUpdateRule):
 def compute_update_candidates_from_adjacent_simplex(
     old_solution_vector: jtFloat[jax.Array, "num_vertices"],
     tensor_field: jtFloat[jax.Array, "num_simplices dim dim"],
-    adjacency_data: jtInt[jax.Array, "max_num_adjacent_simplices"],
+    adjacency_data: jtInt[jax.Array, "4"],
     vertices: jtFloat[jax.Array, "num_vertices dim"],
     update_rule: AbstractUpdateRule,
 ) -> tuple[jtFloat[jax.Array, "4"], jtFloat[jax.Array, "4"]]:
@@ -422,7 +421,8 @@ def compute_update_candidates_from_adjacent_simplex(
     Args:
         old_solution_vector (jax.Array): Given solution vector, as per a previous iteration
         tensor_field (jax.Array): Array of all tensor fields
-        adjacency_data (jax.Array): Index of one adjaccent triangle and corresponding vertices
+        adjacency_data (jax.Array): One row of the flat adjacency data, i.e., a vertex, the other
+            two vertices of an adjacent triangle, and the triangle index
         vertices (jax.Array): Array of all vertex coordinates
         update_rule (AbstractUpdateRule): Treatment of the update parameter, hard or soft
 
@@ -435,67 +435,42 @@ def compute_update_candidates_from_adjacent_simplex(
     edges = compute_edges(i, j, k, vertices)
     parameter_tensor = tensor_field[s]
     lambda_array = update_rule.update_parameters(solution_values, parameter_tensor, edges)
-    update_candidates = jnp.zeros(4)
-
-    for i, lambda_candidate in enumerate(lambda_array):
-        update = compute_fixed_update(solution_values, parameter_tensor, lambda_candidate, edges)
-        update_candidates = update_candidates.at[i].set(update)
+    update_candidates = jax.vmap(compute_fixed_update, in_axes=(None, None, 0, None))(
+        solution_values, parameter_tensor, lambda_array, edges
+    )
     return update_candidates, lambda_array
 
 
 # --------------------------------------------------------------------------------------------------
-def compute_vertex_update_candidates(
+def compute_update_candidates(
     old_solution_vector: jtFloat[jax.Array, "num_vertices"],
     tensor_field: jtFloat[jax.Array, "num_simplices dim dim"],
-    adjacency_data: jtInt[jax.Array, "max_num_adjacent_simplices 4"],
+    adjacency_data: jtInt[jax.Array, "num_incidences 4"],
     vertices: jtFloat[jax.Array, "num_vertices dim"],
     update_rule: AbstractUpdateRule,
-) -> jtFloat[jax.Array, "max_num_adjacent_simplices 4"]:
-    """Compute all update candidates for a given vertex.
+) -> jtFloat[jax.Array, "num_incidences 4"]:
+    """Compute all update candidates for all vertices.
 
-    This method combines all updates from adjacent triangles to a given vertex, as computed in the
-    function
-    [`compute_update_candidates_from_adjacent_simplex`][eikonax.corefunctions.compute_update_candidates_from_adjacent_simplex].
-    Infeasible candidates are masked with `jnp.inf`.
+    This method combines all updates from adjacent triangles, as computed in the function
+    [`compute_update_candidates_from_adjacent_simplex`][eikonax.corefunctions.compute_update_candidates_from_adjacent_simplex],
+    for all incidences of vertices and triangles. Infeasible candidates are masked with `jnp.inf`.
 
     Args:
         old_solution_vector (jax.Array): Given solution vector, as per a previous iteration
         tensor_field (jax.Array): jax.Array of all tensor fields
-        adjacency_data (jax.Array): Data of all adjacent triangles and corresponding vertices
+        adjacency_data (jax.Array): Flat adjacency data of the mesh
         vertices (jax.Array): jax.Array of all vertex coordinates
         update_rule (AbstractUpdateRule): Treatment of the update parameter, hard or soft
 
     Returns:
-        jax.Array: All possible update values for the given vertex, infeasible vertices are masked
-            with jnp.inf
+        jax.Array: All possible update values for every incidence of a vertex and an adjacent
+            triangle, infeasible candidates are masked with jnp.inf
     """
-    max_num_adjacent_simplices = adjacency_data.shape[0]
-    vertex_update_candidates = jnp.zeros((max_num_adjacent_simplices, 4), dtype=jnp.float32)
-    lambda_arrays = jnp.zeros((max_num_adjacent_simplices, 4), dtype=jnp.float32)
-
-    for i, indices in enumerate(adjacency_data):
-        simplex_update_candidates, lambda_array_candidates = (
-            compute_update_candidates_from_adjacent_simplex(
-                old_solution_vector,
-                tensor_field,
-                indices,
-                vertices,
-                update_rule,
-            )
-        )
-        vertex_update_candidates = vertex_update_candidates.at[i, :].set(simplex_update_candidates)
-        lambda_arrays = lambda_arrays.at[i, :].set(lambda_array_candidates)
-
-    # Mask infeasible updates
-    # 1. Not an adjacent triangle, only buffer/fill value in adjacency data
-    # 2. Infeasible update parameter, indicated with -1
-    active_simplex_inds = adjacency_data[:, 3]
-    vertex_update_candidates = jnp.where(
-        (active_simplex_inds[..., None] != -1) & (lambda_arrays != -1),
-        vertex_update_candidates,
-        jnp.inf,
-    )
-    return vertex_update_candidates
+    update_candidates, lambda_arrays = jax.vmap(
+        compute_update_candidates_from_adjacent_simplex, in_axes=(None, None, 0, None, None)
+    )(old_solution_vector, tensor_field, adjacency_data, vertices, update_rule)
+    # Mask infeasible update parameters, indicated with -1
+    return jnp.where(lambda_arrays != -1, update_candidates, jnp.inf)
 
 
 # ==================================================================================================
@@ -506,22 +481,3 @@ grad_update_solution = jax.grad(compute_fixed_update, argnums=0)
 grad_update_parameter = jax.grad(compute_fixed_update, argnums=1)
 # Derivative of update value function w.r.t. update parameter, 1x1
 grad_update_lambda = jax.grad(compute_fixed_update, argnums=2)
-
-
-# --------------------------------------------------------------------------------------------------
-def grad_average(
-    args: jtFloat[jax.Array, "num_args"], min_arg: jtFloat[jax.Array, ""]
-) -> jtFloat[jax.Array, "num_args"]:
-    """JAX-compatible computation of the gradient of the average function.
-
-    This function is applied to actual minimum values, meaning it does not have a purpose
-    on the evaluation level. It renders the minimum computation differentiable, however.
-    Specifically, consider the scenario where a vertex can be updated identically from two different
-    directions. Clearly, the mapping from the parameter field to the solution vector is not
-    continuously differentiable at this point. Instead, we can only formulate a possible set
-    of sub-gradients. One strategy to cope with sub-gradients is to employ simple averaging over
-    all possible candidates.
-    """
-    num_min_args = jnp.count_nonzero(args == min_arg)
-    average_grad = jnp.where(args == min_arg, 1 / num_min_args, 0)
-    return average_grad

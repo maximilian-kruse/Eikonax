@@ -221,14 +221,7 @@ def test_compute_global_update_candidates(update_case):
         else corefunctions.HardUpdateRule()
     )
 
-    for i in range(vertices.shape[0]):
-        adj_data = adjacency_data[i, ...]
-        exp_update_candidates = expected_update_candidates[i, ...]
-        update_candidates = corefunctions.compute_vertex_update_candidates(
-            solution_values,
-            tensor_field,
-            adj_data,
-            vertices,
-            update_rule,
-        )
-        np.testing.assert_allclose(update_candidates, exp_update_candidates, rtol=1e-5, atol=1e-8)
+    update_candidates = corefunctions.compute_update_candidates(
+        solution_values, tensor_field, adjacency_data, vertices, update_rule
+    )
+    np.testing.assert_allclose(update_candidates, expected_update_candidates, rtol=1e-5, atol=1e-8)

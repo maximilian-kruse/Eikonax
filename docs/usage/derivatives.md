@@ -140,10 +140,9 @@ $N_V \times N_V$. This is a COO-style sparse matrix representation using JAX arr
 indices, column indices, and values separately.
 
 $\mathbf{G}_M$ is returned as a [`DerivatorSparseTensor`][eikonax.linalg.DerivatorSparseTensor], which 
-stores the partial derivatives with respect to the metric tensor field. For each vertex, it contains 
-derivative contributions from adjacent simplices in a dense local format (shape 
-$N_V \times \text{max\_neighbors} \times d \times d$) along with adjacency data mapping to global 
-simplex indices.
+stores the partial derivatives with respect to the metric tensor field. For each incidence of a vertex 
+and an adjacent simplex, it contains the derivative contribution in a dense local format (shape 
+$N_I \times d \times d$) along with the vertex and global simplex index of the incidence.
 
 To compute the total derivative $\mathbf{G}_m$ according to the chain rule, we require the tensor field 
 Jacobian $\frac{d\mathbf{M}}{d\mathbf{m}}$. This is provided by the tensor field component through the

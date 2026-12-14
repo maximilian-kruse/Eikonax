@@ -23,6 +23,29 @@ def test_get_adjacency_data(mesh_and_adjacency_data_small):
 
 
 # --------------------------------------------------------------------------------------------------
+def test_get_adjacency_data_is_flat_and_sorted_by_vertex(mesh_small):
+    vertices, simplices, _ = mesh_small
+    adjacency_data = np.asarray(preprocessing.get_adjacency_data(simplices, vertices.shape[0]))
+    # Three incidences per simplex, no padding
+    assert adjacency_data.shape == (3 * simplices.shape[0], 4)
+    assert (adjacency_data >= 0).all()
+    assert (np.diff(adjacency_data[:, 0]) >= 0).all()
+    # Every row describes a vertex of the simplex, together with the two other vertices
+    for vertex, j, k, simplex in adjacency_data:
+        assert sorted((vertex, j, k)) == sorted(simplices[simplex])
+
+
+# --------------------------------------------------------------------------------------------------
+@pytest.mark.parametrize("invalid_index", [-1, 9])
+def test_get_adjacency_data_rejects_out_of_range_vertices(mesh_small, invalid_index):
+    vertices, simplices, _ = mesh_small
+    simplices = simplices.copy()
+    simplices[0, 0] = invalid_index
+    with pytest.raises(ValueError, match="vertices"):
+        preprocessing.get_adjacency_data(simplices, vertices.shape[0])
+
+
+# --------------------------------------------------------------------------------------------------
 @pytest.mark.parametrize(
     ("bounds_x", "bounds_y"),
     [((1, 0), (0, 1)), ((0, 1), (1, 0)), ((0, 0), (0, 1))],

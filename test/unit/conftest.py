@@ -81,7 +81,8 @@ def _vertex_candidates(*rows: list[float]) -> np.ndarray:
     return candidates
 
 
-# Update candidates for the vertices of `mesh_small`, by their number of adjacent simplices:
+# Update candidates for the vertices of `mesh_small` (padded to four rows), by their number of
+# adjacent simplices:
 # vertices 0, 2, 6, 8 are corners (one simplex), 1, 3, 5, 7 are edge midpoints (four), 4 is central
 _CORNER_0 = _vertex_candidates([1.0, 1.0, 0.8535534])
 _CORNER_2 = _vertex_candidates([1.0, 1.7071068])
@@ -146,4 +147,8 @@ _EXPECTED_CANDIDATES_SOFT = jnp.array(
 def update_case(request, global_update_setup):
     use_soft_update = request.param
     expected = _EXPECTED_CANDIDATES_SOFT if use_soft_update else _EXPECTED_CANDIDATES_HARD
+    # The expected candidates are listed per vertex, padded with rows of `inf`. Every real
+    # incidence has at least the two feasible boundary candidates, so padding rows are all `inf`.
+    expected = expected.reshape(-1, 4)
+    expected = expected[np.isfinite(expected).any(axis=1)]
     return global_update_setup, use_soft_update, _SOLUTION_VALUES, expected

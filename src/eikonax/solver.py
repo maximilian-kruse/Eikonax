@@ -453,9 +453,9 @@ class Solver(eqx.Module):
     ) -> jtFloat[jax.Array, "num_vertices"]:
         """Given a current state and tensor field, compute a new solution vector.
 
-        This method is basically a vectorized call to the
-        [`_compute_vertex_update`][eikonax.solver.Solver._compute_vertex_update] method, evaluated
-        over all vertices of the mesh.
+        The update candidates from all adjacent triangles of all vertices are evaluated with the
+        functions in the [`corefunctions`][eikonax.corefunctions] module. The new value of each
+        vertex is the minimum of its candidates and of its current value.
 
         Args:
             solution_vector (jax.Array): Current state
@@ -468,52 +468,24 @@ class Solver(eqx.Module):
             f"Solution vector needs to have shape {self._vertices.shape[0]}, "
             f"but has shape {solution_vector.shape}"
         )
-        global_update_function = jax.vmap(self._compute_vertex_update, in_axes=(None, None, 0))
-        global_update = global_update_function(
+        update_candidates = corefunctions.compute_update_candidates(
             solution_vector,
             tensor_field,
             self._adjacency_data,
+            self._vertices,
+            self._update_rule,
         )
+        vertex_inds = self._adjacency_data[:, 0]
+        # Adjacency data is sorted by vertex, and every vertex has at least one adjacent triangle
+        vertex_update_candidates = jax.ops.segment_min(
+            jnp.min(update_candidates, axis=1),
+            vertex_inds,
+            num_segments=self._num_vertices,
+            indices_are_sorted=True,
+        )
+        global_update = jnp.minimum(solution_vector, vertex_update_candidates)
         assert global_update.shape == solution_vector.shape, (
             f"New solution has shape {global_update.shape}, "
             f"but should have shape {solution_vector.shape}"
         )
         return global_update
-
-    # ----------------------------------------------------------------------------------------------
-    def _compute_vertex_update(
-        self,
-        old_solution_vector: jtFloat[jax.Array, "num_vertices"],
-        tensor_field: jtFloat[jax.Array, "num_vertices dim dim"],
-        adjacency_data: jtInt[jax.Array, "max_num_adjacent_simplices 4"],
-    ) -> jtFloat[jax.Array, ""]:
-        """Compute the update value for a single vertex.
-
-        This method links to the main logic of the solver routine, based on functions in the
-        [`corefunctions`][eikonax.corefunctions] module.
-
-        Args:
-            old_solution_vector (jax.Array): Current state
-            tensor_field (jax.Array): Parameter field
-            adjacency_data (jax.Array): Info on all adjacent triangles and respective vertices
-                for the current vertex
-
-        Returns:
-            jax.Array: Optimal update value for the current vertex
-        """
-        vertex_update_candidates = corefunctions.compute_vertex_update_candidates(
-            old_solution_vector,
-            tensor_field,
-            adjacency_data,
-            self._vertices,
-            self._update_rule,
-        )
-        self_update = jnp.expand_dims(old_solution_vector[adjacency_data[0, 0]], axis=-1)
-        vertex_update_candidates = jnp.concatenate(
-            (self_update, vertex_update_candidates.flatten())
-        )
-        vertex_update = jnp.min(vertex_update_candidates)
-        assert vertex_update.shape == (), (
-            f"Vertex update has to be scalar, but has shape {vertex_update.shape}"
-        )
-        return vertex_update

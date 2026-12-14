@@ -41,21 +41,16 @@ class MeshData:
         simplices (jax.Array | npt.NDArray): The vertex indices for each simplex in the mesh.
             The dimension of this array is `(num_simplices, 3)`, where num_simplices is the number
             of simplices in the mesh.
-        adjacency_data (jax.Array | npt.NDArray): Adjacency data for each vertex. This is the list
-            of adjacent triangles, together with the two vertices that span the respective triangle
-            with the current vertex. The dimension of this array is
-            `(num_vertices, max_num_adjacent_simplices, 4)`, where max_num_adjacent_simplices is the
-            maximum number of simplices that are adjacent to a vertex in the mesh. All entries have
-            this maximum size, as JAX only operates on homogeneous data structures. If a vertex has
-            fewer than max_num_adjacent_simplices adjacent simplices, the remaining entries are
-            filled with -1.
+        adjacency_data (jax.Array | npt.NDArray): Adjacency data of the mesh in flat form. Every
+            row corresponds to one pair of a vertex and an adjacent triangle, and contains the
+            vertex, the two other vertices of the triangle, and the triangle index. The dimension
+            of this array is `(num_incidences, 4)`, with three incidences per triangle. Rows are
+            sorted by the (first) vertex index.
     """
 
     vertices: jtFloat[jax.Array | npt.NDArray, "num_vertices dim"]
     simplices: jtInt[jax.Array | npt.NDArray, "num_simplices 3"]
-    adjacency_data: jtInt[jax.Array | npt.NDArray, "num_vertices max_num_adjacent_simplices 4"] = (
-        field(init=False)
-    )
+    adjacency_data: jtInt[jax.Array | npt.NDArray, "num_incidences 4"] = field(init=False)
     num_vertices: int = field(init=False)
     num_simplices: int = field(init=False)
 
@@ -137,38 +132,45 @@ def create_test_mesh(
 def get_adjacency_data(
     simplices: jtInt[jax.Array | npt.NDArray, "num_simplices 3"],
     num_vertices: Annotated[int, Is[lambda x: x > 0]],
-) -> jtInt[jax.Array, "num_vertices max_num_adjacent_simplices 4"]:
+) -> jtInt[jax.Array, "num_incidences 4"]:
     """Preprocess mesh data for a vertex-centered evaluation.
 
     Standard mesh tools provide vertex coordinates and the vertex indices for each simplex.
     For the vertex-centered solution of the Eikonal equation, however, we need the adjacent
     simplices/vertices for each vertex. This method performs the necessary transformation.
 
+    The result is a flat list of incidences, i.e., of all pairs of a vertex and an adjacent
+    triangle. This avoids padding for vertices with fewer adjacent simplices than the maximum
+    in the mesh. Per-vertex quantities are obtained from this data with segment operations over the
+    first column.
+
     Args:
         simplices (npt.NDArray): Vertex indices for all simplices
         num_vertices (int): Number of vertices in  the mesh
 
+    Raises:
+        ValueError: If simplices reference vertices outside of `[0, num_vertices - 1]`
+
     Returns:
-        npt.NDArray: Array containing for each vertex the vertex and simplex indices of all
-            adjacent simplices. Dimension is `(num_vertices, max_num_adjacent_simplices, 4)`,
-            where the 4 entries contain the index of an adjacent simplex and the associated
-            vertices. To ensure homogeneous arrays, all vertices have the same (maximum) number
-            of adjacent simplices. Non-existing simplices are buffered with the value -1.
+        npt.NDArray: Array with one row per incidence of vertex and triangle. The dimension is
+            `(num_incidences, 4)`, the four entries contain the vertex itself, the two other
+            vertices of the triangle, and the triangle index. Rows are sorted by vertex, and by
+            triangle index for each vertex.
     """
-    max_num_adjacent_simplices = np.max(np.bincount(simplices.flatten()))
-    adjacent_vertex_inds = -1 * np.ones(
-        (num_vertices, max_num_adjacent_simplices, 4), dtype=np.int32
-    )
-    counter_array = np.zeros(num_vertices, dtype=int)
+    simplices = np.asarray(simplices)
+    if simplices.min() < 0 or simplices.max() >= num_vertices:
+        raise ValueError(f"Simplices need to reference vertices in [0, {num_vertices - 1}].")
+    num_simplices = simplices.shape[0]
     node_permutations = ((0, 1, 2), (1, 0, 2), (2, 0, 1))
-
-    for simplex_inds, simplex in enumerate(simplices):
-        for permutation in node_permutations:
-            center_vertex, adj_vertex_1, adj_vertex_2 = simplex[permutation,]
-            adjacent_vertex_inds[center_vertex, counter_array[center_vertex]] = np.array(
-                [center_vertex, adj_vertex_1, adj_vertex_2, simplex_inds]
-            )
-            counter_array[center_vertex] += 1
-    adjacent_vertex_inds = jnp.array(adjacent_vertex_inds, dtype=jnp.int32)
-
-    return adjacent_vertex_inds
+    simplex_inds = np.arange(num_simplices)
+    # Shape (num_simplices, 3, 4): for each simplex, one row per vertex as the center vertex
+    incidences = np.stack(
+        [
+            np.column_stack((simplices[:, list(permutation)], simplex_inds))
+            for permutation in node_permutations
+        ],
+        axis=1,
+    ).reshape(-1, 4)
+    # A vertex occurs at most once per simplex, so a stable sort orders by simplex index as well
+    incidences = incidences[np.argsort(incidences[:, 0], kind="stable")]
+    return jnp.array(incidences, dtype=jnp.int32)
