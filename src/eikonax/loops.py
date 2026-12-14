@@ -30,6 +30,9 @@ from jaxtyping import Int as jtInt
 
 from . import logs
 
+type _PositiveInt = Annotated[int, Is[lambda x: x > 0]]
+type _PositiveReal = Annotated[Real, Is[lambda x: x > 0]]
+
 
 # ==================================================================================================
 class ConvergenceWarning(UserWarning):
@@ -85,7 +88,7 @@ class AbstractLoop(eqx.Module):
         check_convergence: Evaluate if a run has converged, and warn if it has not
     """
 
-    max_num_iterations: Annotated[int, Is[lambda x: x > 0]]
+    max_num_iterations: _PositiveInt
 
     # ----------------------------------------------------------------------------------------------
     @abstractmethod
@@ -183,7 +186,7 @@ class JittedWhileLoop(AbstractLoop):
             loop terminates
     """
 
-    tolerance: Annotated[Real, Is[lambda x: x > 0]]
+    tolerance: _PositiveReal
 
     # ----------------------------------------------------------------------------------------------
     @override
@@ -257,8 +260,8 @@ class NonJittedWhileLoop(AbstractLoop):
         logger (logs.Logger): Logger object for the output
     """
 
-    tolerance: Annotated[Real, Is[lambda x: x > 0]]
-    log_interval: Annotated[int, Is[lambda x: x > 0]]
+    tolerance: _PositiveReal
+    log_interval: _PositiveInt
     logger: logs.Logger
 
     # ----------------------------------------------------------------------------------------------

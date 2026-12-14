@@ -20,7 +20,7 @@ from pathlib import Path
 
 
 # ==================================================================================================
-@dataclass
+@dataclass(slots=True, kw_only=True)
 class LoggerSettings:
     """Logger Settings.
 
@@ -33,7 +33,7 @@ class LoggerSettings:
     logfile_path: Path | None
 
 
-@dataclass
+@dataclass(slots=True)
 class LogValue:
     """Data class holding info to log.
 

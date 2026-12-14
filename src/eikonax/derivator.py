@@ -338,7 +338,8 @@ class DerivativeSolver:
     only informed by the solution at a vertex $j$, if $j$ occurs before $i$ in that ordering. The
     graph of $\mathbf{G}_u$, with an edge from vertex $j$ to $i$ for every non-zero entry
     $(\mathbf{G}_u)_{ij}$, is thus (almost always) directed and acyclic.
-    This means that there is an orthogonal permutation matrix $\mathbf{P}$ such that for
+    This means that there is an orthogonal permutation matrix $\mathbf{P}$ (which is never
+    assembled, but applied as an index array) such that for
     $\bar{\mathbf{G}}_u = \mathbf{P}\mathbf{G}_u\mathbf{P}^T$ an entry $(\bar{\mathbf{G}}_u)_{ij}$
     is only non-zero if $i > j$. In total, we can write
 
@@ -388,7 +389,7 @@ class DerivativeSolver:
         solve_backward: Solve the linear system for the adjoint variable
         solve_forward: Solve the transposed (tangent) linear system
         sparse_system_matrix: Property, the permuted system matrix $\bar{\mathbf{A}}$
-        sparse_permutation_matrix: Property, the permutation matrix $\mathbf{P}$
+        permutation: Property, the ordering of the vertices that defines $\mathbf{P}$
     """
 
     # ----------------------------------------------------------------------------------------------
@@ -416,9 +417,7 @@ class DerivativeSolver:
                 f"G_u must be a square matrix, but has shape {sparse_partial_update_solution.shape}"
             )
             raise ValueError(msg)
-        self._sparse_permutation_matrix = self._assemble_permutation_matrix(
-            sparse_partial_update_solution, num_points
-        )
+        self._permutation = self._compute_permutation(sparse_partial_update_solution, num_points)
         self._sparse_system_matrix = self._assemble_system_matrix(
             sparse_partial_update_solution, num_points
         )
@@ -455,11 +454,8 @@ class DerivativeSolver:
                 optimization context.
         """
         right_hand_side = self._validated_right_hand_side(right_hand_side)
-        permutated_right_hand_side = self._sparse_permutation_matrix @ right_hand_side
-        permutated_solution = self._factorization.solve(permutated_right_hand_side)
-        solution = self._sparse_permutation_matrix.T @ permutated_solution
-
-        return solution
+        permutated_solution = self._factorization.solve(right_hand_side[self._permutation])
+        return self._undo_permutation(permutated_solution)
 
     # ----------------------------------------------------------------------------------------------
     def solve_forward(
@@ -485,9 +481,9 @@ class DerivativeSolver:
         """
         right_hand_side = self._validated_right_hand_side(right_hand_side)
         permutated_solution = self._factorization.solve(
-            self._sparse_permutation_matrix @ right_hand_side, trans="T"
+            right_hand_side[self._permutation], trans="T"
         )
-        return self._sparse_permutation_matrix.T @ permutated_solution
+        return self._undo_permutation(permutated_solution)
 
     # ----------------------------------------------------------------------------------------------
     def _validated_right_hand_side(
@@ -515,10 +511,13 @@ class DerivativeSolver:
         return right_hand_side
 
     # ----------------------------------------------------------------------------------------------
-    def _assemble_permutation_matrix(
+    def _compute_permutation(
         self, sparse_partial_update_solution: sp.sparray, num_points: int
-    ) -> sp.csc_array:
-        r"""Construct permutation matrix $\mathbf{P}$ from the dependency graph of $\mathbf{G}_u$.
+    ) -> jtInt[npt.NDArray, "num_vertices"]:
+        r"""Compute the vertex ordering that defines $\mathbf{P}$, from the graph of $\mathbf{G}_u$.
+
+        The permutation matrix is never assembled. $\mathbf{P}\mathbf{x}$ is `x[permutation]`, and
+        $\mathbf{P}^T\mathbf{y}$ is the vector `x` with `x[permutation] = y`.
 
         Entry $(G_u)_{ij} \neq 0$ means that vertex $i$ is updated from vertex $j$. Vertices are
         ordered topologically with respect to the strongly connected components of this graph, so
@@ -535,8 +534,8 @@ class DerivativeSolver:
             num_points (int): Number of vertices
 
         Returns:
-            scipy.sparse.csc_array: Permutation matrix $\mathbf{P}$, the row $i$ has its entry
-                in the column of the vertex at position $i$ of the ordering
+            npt.NDArray: Vertex at every position of the ordering, i.e., the $i$-th row of
+                $\mathbf{P}$ has its entry in the column `permutation[i]`
         """
         coo = sparse_partial_update_solution.tocoo()
         structural = coo.data != 0
@@ -548,15 +547,17 @@ class DerivativeSolver:
         components = rx.strongly_connected_components(graph)
         if len(components) == num_points:
             # Acyclic dependencies: every component is a single vertex
-            order = np.asarray(rx.topological_sort(graph), dtype=np.int64)
-        else:
-            order = self._order_by_components(components, sources, targets, num_points)
-        sparse_permutation_matrix = sp.csc_array(
-            (np.ones(num_points, dtype=np.float32), (np.arange(num_points), order)),
-            shape=(num_points, num_points),
-        )
+            return np.asarray(rx.topological_sort(graph), dtype=np.int64)
+        return self._order_by_components(components, sources, targets, num_points)
 
-        return sparse_permutation_matrix
+    # ----------------------------------------------------------------------------------------------
+    def _undo_permutation(
+        self, permutated_vector: jtFloat[npt.NDArray, "num_vertices"]
+    ) -> jtFloat[npt.NDArray, "num_vertices"]:
+        r"""Apply $\mathbf{P}^T$ to a vector, i.e., bring it back to the original vertex order."""
+        vector = np.empty_like(permutated_vector)
+        vector[self._permutation] = permutated_vector
+        return vector
 
     # ----------------------------------------------------------------------------------------------
     @staticmethod
@@ -610,7 +611,7 @@ class DerivativeSolver:
     ) -> sp.csc_array:
         r"""Assemble system matrix $\bar{\mathbf{A}}$ for gradient solver.
 
-        Before invoking this method, the permutation matrix $\mathbf{P}$ must be initialized.
+        Before invoking this method, the permutation must be computed.
 
         Args:
             sparse_partial_update_solution (scipy.sparse matrix-like): Sparse matrix
@@ -625,14 +626,9 @@ class DerivativeSolver:
         """
         sparse_partial_update_solution = sparse_partial_update_solution.tocsc().astype(np.float32)
         sparse_identity_matrix = sp.eye_array(num_points, dtype=np.float32, format="csc")
-        sparse_system_matrix = sparse_identity_matrix - sparse_partial_update_solution
-        sparse_system_matrix = (
-            self._sparse_permutation_matrix
-            @ sparse_system_matrix.T
-            @ self._sparse_permutation_matrix.T
-        )
-
-        return sparse_system_matrix
+        sparse_system_matrix = (sparse_identity_matrix - sparse_partial_update_solution).T
+        sparse_system_matrix = sparse_system_matrix.tocsr()[self._permutation][:, self._permutation]
+        return sparse_system_matrix.tocsc()
 
     # ----------------------------------------------------------------------------------------------
     @property
@@ -642,9 +638,12 @@ class DerivativeSolver:
 
     # ----------------------------------------------------------------------------------------------
     @property
-    def sparse_permutation_matrix(self) -> sp.csc_array:
-        r"""Get permutation matrix $\mathbf{P}\in\mathbb{R}^{{N_V}\times {N_V}}$."""
-        return self._sparse_permutation_matrix
+    def permutation(self) -> jtInt[npt.NDArray, "num_vertices"]:
+        r"""Get the vertex ordering that defines the permutation matrix $\mathbf{P}$.
+
+        $\mathbf{P}\mathbf{x}$ is `x[permutation]`, and $\mathbf{P}$ itself is never assembled.
+        """
+        return self._permutation
 
 
 # ==================================================================================================
@@ -672,7 +671,7 @@ def compute_eikonax_jacobian(
     Returns:
         npt.NDArray: Dense Jacobian matrix with shape (N_V, M).
     """
-    rhs_adjoint = np.zeros(derivative_solver.sparse_permutation_matrix.shape[0], dtype=np.float32)
+    rhs_adjoint = np.zeros(derivative_solver.permutation.size, dtype=np.float32)
     jacobian = []
 
     for i, _ in enumerate(rhs_adjoint):

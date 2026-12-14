@@ -56,7 +56,7 @@ def test_derivative_solver_computes_in_float32(dtype):
     derivative_solver = derivator.DerivativeSolver(partial_solution)
     rhs = np.ones(4, dtype=np.float64)
     assert derivative_solver.sparse_system_matrix.dtype == np.float32
-    assert derivative_solver.sparse_permutation_matrix.dtype == np.float32
+    assert np.issubdtype(derivative_solver.permutation.dtype, np.integer)
     assert derivative_solver.solve_backward(rhs).dtype == np.float32
     assert derivative_solver.solve_forward(rhs).dtype == np.float32
 
@@ -110,7 +110,6 @@ def test_derivative_solver_rejects_non_square_matrix():
 
 
 # --------------------------------------------------------------------------------------------------
-def test_derivative_solver_matrices_are_sparse_arrays():
+def test_derivative_solver_system_matrix_is_sparse_array():
     derivative_solver = derivator.DerivativeSolver(sp.coo_array(np.array([[0, 0], [0.5, 0.0]])))
     assert isinstance(derivative_solver.sparse_system_matrix, sp.csc_array)
-    assert isinstance(derivative_solver.sparse_permutation_matrix, sp.csc_array)

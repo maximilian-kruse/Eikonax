@@ -32,6 +32,9 @@ from jaxtyping import Float as jtFloat
 from jaxtyping import Int as jtInt
 from jaxtyping import Real as jtReal
 
+type _PositiveInt = Annotated[int, Is[lambda x: x > 0]]
+type _PositiveReal = Annotated[Real, Is[lambda x: x > 0]]
+
 
 # ==================================================================================================
 @jax.custom_gradient
@@ -344,8 +347,8 @@ class SoftUpdateRule(AbstractUpdateRule):
         cutoff (Real): Distance from $[0, 1]$ beyond which parameters are considered infeasible
     """
 
-    order: Annotated[int, Is[lambda x: x > 0]]
-    cutoff: Annotated[Real, Is[lambda x: x > 0]]
+    order: _PositiveInt
+    cutoff: _PositiveReal
 
     @override
     def update_parameters(

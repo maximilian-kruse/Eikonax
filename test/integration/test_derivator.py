@@ -67,11 +67,9 @@ def test_derivative_solver_builds_block_triangular_system(representative_derivat
     num_vertices = representative_derivative_setup.solution_vector.size
     derivative_solver = representative_derivative_setup.derivative_solver
     system_matrix = derivative_solver.sparse_system_matrix.toarray()
-    permutation_matrix = derivative_solver.sparse_permutation_matrix.toarray()
+    permutation = derivative_solver.permutation
     assert system_matrix.shape == (num_vertices, num_vertices)
-    np.testing.assert_array_equal(permutation_matrix.sum(axis=0), np.ones(num_vertices))
-    np.testing.assert_array_equal(permutation_matrix.sum(axis=1), np.ones(num_vertices))
-    np.testing.assert_allclose(permutation_matrix @ permutation_matrix.T, np.identity(num_vertices))
+    np.testing.assert_array_equal(np.sort(permutation), np.arange(num_vertices))
 
     # Mutually dependent vertices form diagonal blocks, everything below them must vanish
     _, component = connected_components(system_matrix != 0, directed=True, connection="strong")

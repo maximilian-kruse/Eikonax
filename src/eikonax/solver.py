@@ -65,7 +65,7 @@ class SolverData:
 
 
 # ==================================================================================================
-@dataclass
+@dataclass(slots=True, kw_only=True)
 class Solution:
     """Eikonax solution object, returned by the solver.
 
