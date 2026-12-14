@@ -183,13 +183,13 @@ $\mathbf{G}_u$ in SciPy sparse format. We convert the [`EikonaxSparseMatrix`][ei
 using the [`convert_to_scipy_sparse`][eikonax.linalg.convert_to_scipy_sparse] utility function,
 ```py
 output_partial_solution_scipy = linalg.convert_to_scipy_sparse(output_partial_solution)
-derivative_solver = derivator.DerivativeSolver(solution.values, output_partial_solution_scipy)
+derivative_solver = derivator.DerivativeSolver(solution.values.size, output_partial_solution_scipy)
 ```
 
 We can now evaluate the discrete adjoint from a given loss gradient $\frac{dl}{d\mathbf{u}}$,
 ```py
 loss_grad = np.ones(solution.values.size)
-adjoint = derivative_solver.solve(loss_grad)
+adjoint = derivative_solver.solve_backward(loss_grad)
 ```
 
 We then obtain the gradient by simple multiplication of the adjoint with $\mathbf{G}_m$. Since 

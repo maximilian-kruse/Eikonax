@@ -638,13 +638,13 @@ class DerivativeSolver:
         linear algebra tools.
 
     Methods:
-        solve: Solve the linear system for the adjoint variable
+        solve_backward: Solve the linear system for the adjoint variable
     """
 
     # ----------------------------------------------------------------------------------------------
     def __init__(
         self,
-        solution: jtFloat[jax.Array | npt.NDArray, "num_vertices"],
+        num_points: int,
         sparse_partial_update_solution: sp.sparray,
     ) -> None:
         r"""Constructor for the derivative solver.
@@ -654,15 +654,14 @@ class DerivativeSolver:
         $\bar{\mathbf{A}}$, which is triangular.
 
         Args:
-            solution (jax.Array | npt.NDArray): Obtained solution of the Eikonal equation; only its
-                size is used, the ordering follows from the dependencies in $\mathbf{G}_u$.
+            num_points (int): Number of vertices of the mesh, i.e., the size of the Eikonal
+                solution. The ordering follows from the dependencies in $\mathbf{G}_u$.
             sparse_partial_update_solution (scipy.sparray): Sparse matrix
                 representing $\mathbf{G}_u$. Any SciPy sparse format is accepted as long
                 as it supports conversion to CSC via ``.tocsc()`` (e.g. ``coo_array``,
                 ``coo_matrix``, ``csr_matrix``). The implementation will convert it to
                 CSC internally.
         """
-        num_points = solution.size
         self._sparse_permutation_matrix = self._assemble_permutation_matrix(
             sparse_partial_update_solution, num_points
         )
@@ -676,7 +675,7 @@ class DerivativeSolver:
         )
 
     # ----------------------------------------------------------------------------------------------
-    def solve(
+    def solve_backward(
         self, right_hand_side: jtFloat[jax.Array | npt.NDArray, "num_vertices"]
     ) -> jtFloat[npt.NDArray, "num_parameters"]:
         r"""Solve the linear system for the parametric gradient.
@@ -697,7 +696,7 @@ class DerivativeSolver:
             np.ndarray: Solution of the linear system solve, corresponding to the adjoint in an
                 optimization context.
         """
-        right_hand_side = np.array(right_hand_side, dtype=np.float64)
+        right_hand_side = np.asarray(right_hand_side, dtype=np.float32)
         permutated_right_hand_side = self._sparse_permutation_matrix @ right_hand_side
         permutated_solution = self._factorization.solve(permutated_right_hand_side)
         solution = self._sparse_permutation_matrix.T @ permutated_solution
@@ -710,8 +709,9 @@ class DerivativeSolver:
     ) -> jtFloat[npt.NDArray, "num_vertices"]:
         r"""Solve $(\mathbf{I} - \mathbf{G}_u)\mathbf{x} = \mathbf{b}$, the tangent (JVP) system.
 
-        This is the transposed system of [`solve`][eikonax.derivator.DerivativeSolver.solve],
-        with the same factorization:
+        This is the transposed system of
+        [`solve_backward`][eikonax.derivator.DerivativeSolver.solve_backward], with the same
+        factorization:
         $\mathbf{x} = \mathbf{P}^T\bar{\mathbf{A}}^{-T}\mathbf{P}\mathbf{b}$.
 
         Args:
@@ -721,7 +721,7 @@ class DerivativeSolver:
             np.ndarray: Solution $\mathbf{x}$, e.g. the Jacobian-vector product for
                 $\mathbf{b} = \mathbf{G}_m\hat{\mathbf{m}}$.
         """
-        right_hand_side = np.array(right_hand_side, dtype=np.float64)
+        right_hand_side = np.asarray(right_hand_side, dtype=np.float32)
         permutated_solution = self._factorization.solve(
             self._sparse_permutation_matrix @ right_hand_side, trans="T"
         )
@@ -756,7 +756,7 @@ class DerivativeSolver:
         else:
             order = self._order_by_components(components, sources, targets, num_points)
         sparse_permutation_matrix = sp.csc_matrix(
-            (np.ones(num_points), (np.arange(num_points), order)),
+            (np.ones(num_points, dtype=np.float32), (np.arange(num_points), order)),
             shape=(num_points, num_points),
         )
 
@@ -813,7 +813,7 @@ class DerivativeSolver:
                 the identity matrix and shape the final system matrix.
         """
         sparse_partial_update_solution = sparse_partial_update_solution.tocsc()
-        sparse_identity_matrix = sp.identity(num_points, format="csc")
+        sparse_identity_matrix = sp.identity(num_points, dtype=np.float32, format="csc")
         sparse_system_matrix = sparse_identity_matrix - sparse_partial_update_solution
         sparse_system_matrix = (
             self._sparse_permutation_matrix
@@ -861,23 +861,14 @@ def compute_eikonax_jacobian(
             (N_V, M). Note: this routine builds the full dense Jacobian and is intended only for
             small problems.
     """
-    rhs_adjoint = np.zeros(derivative_solver.sparse_permutation_matrix.shape[0])
+    rhs_adjoint = np.zeros(derivative_solver.sparse_permutation_matrix.shape[0], dtype=np.float32)
     jacobian = []
 
     for i, _ in enumerate(rhs_adjoint):
         rhs_adjoint[i] = 1.0
-        adjoint = derivative_solver.solve(rhs_adjoint)
+        adjoint = derivative_solver.solve_backward(rhs_adjoint)
         rhs_adjoint[i] = 0.0
         jacobian_row = partial_derivative_parameter.T @ adjoint
         jacobian.append(jacobian_row)
     jacobian = np.vstack(jacobian)
     return jacobian
-
-
-# --------------------------------------------------------------------------------------------------
-def compute_eikonax_hessian() -> None:
-    """Compute Hessian matrix.
-
-    !!! failure "Not implemented yet"
-    """
-    raise NotImplementedError
