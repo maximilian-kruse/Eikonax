@@ -45,6 +45,8 @@ class MeshData(eqx.Module):
             vertex, the two other vertices of the triangle, and the triangle index. The dimension
             of this array is `(num_incidences, 4)`, with three incidences per triangle. Rows are
             sorted by the (first) vertex index.
+        num_vertices (int): Number of vertices in the mesh.
+        num_simplices (int): Number of simplices in the mesh.
     """
 
     vertices: jax.Array
@@ -100,10 +102,12 @@ class InitialSites(eqx.Module):
             values (jax.Array | npt.NDArray | Iterable): Values at the initial sites
 
         Raises:
-            ValueError: If a vertex index appears more than once among the initial sites.
+            ValueError: If there is no initial site, or if a vertex index appears more than once.
         """
         self.inds = jnp.array(inds, dtype=jnp.int32)
         self.values = jnp.array(values, dtype=jnp.float32)
+        if self.inds.size == 0:
+            raise ValueError("At least one initial site is required.")
         if np.unique(np.asarray(self.inds)).size != self.inds.size:
             raise ValueError("Initial site indices need to be unique.")
 
@@ -117,20 +121,21 @@ def create_test_mesh(
 ) -> tuple[jtFloat[npt.NDArray, "num_vertices dim"], jtInt[npt.NDArray, "num_simplices 3"]]:
     """Create a simple test mesh with Scipy's Delaunay functionality.
 
-    This methods creates a simple square mesh with Scipy's
+    This function creates a simple square mesh with Scipy's
     [Delaunay](https://docs.scipy.org/doc/scipy/reference/generated/scipy.spatial.Delaunay.html)
     triangulation.
 
     Args:
-        mesh_bounds_x (Iterable[float, float]): Mesh bounds for x-direction
-        mesh_bounds_y (Iterable[float, float]): Mesh bounds for y-direction
-        num_points_x (int): Number of vertices for x-direction
-        num_points_y (int): Number of vertices for y-direction
+        mesh_bounds_x (Iterable[Real]): Lower and upper mesh bound for x-direction, exactly two
+            values
+        mesh_bounds_y (Iterable[Real]): Lower and upper mesh bound for y-direction, exactly two
+            values
+        num_points_x (int): Number of vertices for x-direction, at least two
+        num_points_y (int): Number of vertices for y-direction, at least two
 
     Raises:
-        ValueError: Checks that mesh bounds have correct dimension
-        ValueError: Checks that mesh bounds are provided correctly
-        ValueError: Checks that at least two mesh points are chosen
+        ValueError: If a lower mesh bound is not less than the upper bound. Arguments with the
+            wrong number of bounds or fewer than two points are rejected by the type checker.
 
     Returns:
         tuple[npt.NDArray, npt.NDArray]: Array of vertex coordinates and array of simplex indices

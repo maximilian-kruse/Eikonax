@@ -138,7 +138,7 @@ def convert_to_scipy_sparse(eikonax_sparse_matrix: EikonaxSparseMatrix) -> sp.co
 
     This conversion is necessary when interfacing with SciPy's sparse linear algebra routines,
     such as in the [`DerivativeSolver`][eikonax.derivator.DerivativeSolver] which requires CSC
-    format for the triangular solve.
+    format for the block-triangular solve.
 
     Args:
         eikonax_sparse_matrix (EikonaxSparseMatrix): Sparse matrix in JAX-compatible format.

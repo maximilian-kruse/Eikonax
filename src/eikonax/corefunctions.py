@@ -3,16 +3,16 @@
 This module contains atomic functions that make up the Eikonax solver routines. They (and their
 automatic derivatives computed with JAX) are further used to evaluate parametric derivatives.
 
+Classes:
+    AbstractUpdateRule: Interface for the treatment of the update parameter
+    HardUpdateRule: Discard update parameters outside of the feasible interval
+    SoftUpdateRule: Map update parameters smoothly to the feasible interval
+
 Functions:
     compute_softminmax: Smooth double ReLU-type approximation that restricts a variable to the
         interval [0, 1].
     compute_edges: Compute the edges of a triangle from vertex indices and coordinates.
-    _compute_optimal_update_parameters: Compute the optimal update parameter for the solution of the
-        Eikonal equation.
     compute_fixed_update: Compute update for a given vertex, triangle, and update parameter.
-    AbstractUpdateRule: Interface for the treatment of the update parameter
-    HardUpdateRule: Discard update parameters outside of the feasible interval
-    SoftUpdateRule: Map update parameters smoothly to the feasible interval
     compute_simplex_update_candidates: Compute all possible update candidates from an adjacent
         triangle.
     gather_incidence_data: Gather the local data of the update for all incidences of vertices and
@@ -96,16 +96,18 @@ def compute_edges(
     k: jtInt[jax.Array, ""],
     vertices: jtFloat[jax.Array, "num_vertices dim"],
 ) -> tuple[jtFloat[jax.Array, "dim"], jtFloat[jax.Array, "dim"], jtFloat[jax.Array, "dim"]]:
-    """Compute the edges of a triangle from vertex indices and coordinates.
+    r"""Compute the edges of a triangle from vertex indices and coordinates.
 
     Args:
         i (jax.Array): First vertex index of a triangle
         j (jax.Array): Second vertex index of a triangle
         k (jax.Array): Third vertex index of a triangle
-        vertices (jax.Array): jax.Array of all vertex coordinates
+        vertices (jax.Array): Coordinates of all vertices
 
     Returns:
-        tuple[jax.Array, jax.Array, jax.Array]: Triangle edge vectors
+        tuple[jax.Array, jax.Array, jax.Array]: Triangle edge vectors $\mathbf{e}_{ji} =
+            \mathbf{x}_i - \mathbf{x}_j$, $\mathbf{e}_{ki} = \mathbf{x}_i - \mathbf{x}_k$, and
+            $\mathbf{e}_{jk} = \mathbf{x}_k - \mathbf{x}_j$, in this order
     """
     e_ji = vertices[i] - vertices[j]
     e_ki = vertices[i] - vertices[k]
@@ -153,6 +155,16 @@ def _compute_optimal_update_parameters(
     only gives a valid upper bound. If $(u_k - u_j)^2 \geq (\mathbf{e}_{jk},
     \mathbf{M}_{s}^{-1}\mathbf{e}_{jk})$, the roots are imaginary, and the update is attained at
     the boundary of $[0,1]$. They are then returned as $\pm\infty$.
+
+    Args:
+        solution_values (jax.Array): Solution values $(u_j, u_k)$ at the opposite vertices
+        parameter_tensor (jax.Array): Metric tensor of the triangle, i.e., the inverse of the
+            conductivity tensor $\mathbf{M}_s$
+        edges (tuple[jax.Array, jax.Array, jax.Array]): Edge vectors of the triangle, see
+            [`compute_edges`][eikonax.corefunctions.compute_edges]
+
+    Returns:
+        tuple[jax.Array, jax.Array]: The two roots $\lambda_1$ and $\lambda_2$
     """
     u_j, u_k = solution_values
     e_ji, _, e_jk = edges
@@ -185,7 +197,7 @@ def compute_fixed_update(
 ) -> jtFloat[jax.Array, ""]:
     r"""Compute update for a given vertex, triangle, and update parameter.
 
-    The update value is given by the solution at a point  on the edge between the opposite vertices,
+    The update value is given by the solution at a point on the edge between the opposite vertices,
     plus the travel time from that point to the vertices under consideration. For a local metric
     tensor $M_s$ for the given simplex, the set of known solution values $\mathbf{U}_{jk}$, the
     simplex edges $\mathbf{E}_{ijk}$, and an optimal update parameter $\lambda$, it reads
@@ -259,7 +271,7 @@ class AbstractUpdateRule(eqx.Module):
 
         Args:
             solution_values (jax.Array): Solution values at the other two vertices of the triangle
-            parameter_tensor (jax.Array): Tensor of the triangle
+            parameter_tensor (jax.Array): Metric tensor of the triangle
             edges (tuple[jax.Array, jax.Array, jax.Array]): Edge vectors of the triangle
 
         Raises:
@@ -296,7 +308,7 @@ class HardUpdateRule(AbstractUpdateRule):
 
         Args:
             solution_values (jax.Array): Solution values at the other two vertices of the triangle
-            parameter_tensor (jax.Array): Tensor of the triangle
+            parameter_tensor (jax.Array): Metric tensor of the triangle
             edges (tuple[jax.Array, jax.Array, jax.Array]): Edge vectors of the triangle
 
         Returns:
@@ -346,7 +358,7 @@ class SoftUpdateRule(AbstractUpdateRule):
 
         Args:
             solution_values (jax.Array): Solution values at the other two vertices of the triangle
-            parameter_tensor (jax.Array): Tensor of the triangle
+            parameter_tensor (jax.Array): Metric tensor of the triangle
             edges (tuple[jax.Array, jax.Array, jax.Array]): Edge vectors of the triangle
 
         Returns:
@@ -383,13 +395,13 @@ def compute_simplex_update_candidates(
     Given a vertex and an adjacent triangle, this method computes all optimal update parameter
     candidates and the corresponding update values. To obey JAX's homogeneous array requirement,
     update values are also computed for infeasible parameter values, and are masked with `jnp.inf`
-    afterwards. This methods basically collects all results from the
+    afterwards. This function basically collects all results from the
     [`update_parameters`][eikonax.corefunctions.AbstractUpdateRule.update_parameters]
     and [`compute_fixed_update`][eikonax.corefunctions.compute_fixed_update] functions.
 
     Args:
         solution_values (jax.Array): Solution values at the other two vertices of the triangle
-        parameter_tensor (jax.Array): Tensor of the triangle
+        parameter_tensor (jax.Array): Metric tensor of the triangle
         edges (tuple[jax.Array, jax.Array, jax.Array]): Edge vectors of the triangle
         update_rule (AbstractUpdateRule): Treatment of the update parameter, hard or soft
 
@@ -424,9 +436,9 @@ def gather_incidence_data(
 
     Args:
         solution_vector (jax.Array): Given solution vector, as per a previous iteration
-        tensor_field (jax.Array): Array of all tensor fields
+        tensor_field (jax.Array): Metric tensors of all simplices
         adjacency_data (jax.Array): Flat adjacency data of the mesh
-        vertices (jax.Array): Array of all vertex coordinates
+        vertices (jax.Array): Coordinates of all vertices
 
     Returns:
         tuple[jax.Array, jax.Array, tuple[jax.Array, jax.Array, jax.Array]]: For every incidence,
@@ -457,9 +469,9 @@ def compute_update_candidates(
 
     Args:
         old_solution_vector (jax.Array): Given solution vector, as per a previous iteration
-        tensor_field (jax.Array): jax.Array of all tensor fields
+        tensor_field (jax.Array): Metric tensors of all simplices
         adjacency_data (jax.Array): Flat adjacency data of the mesh
-        vertices (jax.Array): jax.Array of all vertex coordinates
+        vertices (jax.Array): Coordinates of all vertices
         update_rule (AbstractUpdateRule): Treatment of the update parameter, hard or soft
 
     Returns:

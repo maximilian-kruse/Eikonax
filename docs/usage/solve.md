@@ -68,7 +68,7 @@ For a well-defined solution of the eikonal equation, we further require a set of
 ```py
 initial_sites = preprocessing.InitialSites(inds=(0,), values=(0,))
 ```
-The vertex indices have to be unique. If several initial sites are given, their values should be compatible, i.e., the arrival time of the wave from another site should not be smaller than the initial value of a site. Otherwise, this site is lowered by the other wave, as the solution is the minimum over all sites.
+At least one site is required, and the vertex indices have to be unique. If several initial sites are given, their values should be compatible, i.e., the arrival time of the wave from another site should not be smaller than the initial value of a site. Otherwise, this site is lowered by the other wave, as the solution is the minimum over all sites.
 
 Lastly, we set up the configuration for the Eikonax solver via the [`SolverData`][eikonax.solver.SolverData] object:
 ```py

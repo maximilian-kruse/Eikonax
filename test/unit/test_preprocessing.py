@@ -65,6 +65,12 @@ def test_mesh_data_rejects_non_triangular_simplices():
 
 
 # --------------------------------------------------------------------------------------------------
+def test_initial_sites_reject_empty_input():
+    with pytest.raises(ValueError, match="At least one"):
+        preprocessing.InitialSites(inds=(), values=())
+
+
+# --------------------------------------------------------------------------------------------------
 def test_initial_sites_reject_duplicate_vertex_indices():
     with pytest.raises(ValueError, match="unique"):
         preprocessing.InitialSites(inds=(3, 5, 3), values=(0.0, 0.1, 0.2))

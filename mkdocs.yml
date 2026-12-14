@@ -82,6 +82,8 @@ plugins:
             allow_inspection: true
             annotations_path: source
             docstring_style: google
+            docstring_options:
+              returns_named_value: false  # `Returns:` entries are `type: description`
             filters: []
             group_by_category: true
             line_length: 100

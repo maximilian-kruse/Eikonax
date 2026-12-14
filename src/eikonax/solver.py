@@ -1,6 +1,7 @@
 """Eikonax forward solver.
 
 Classes:
+    UnreachedVerticesWarning: Warning for vertices that no initial site has reached
     SolverData: Settings for the initialization of the Eikonax Solver.
     Solution: Eikonax solution object, returned by the solver.
     Solver: Eikonax solver class.
@@ -111,7 +112,7 @@ class Solver(eqx.Module):
     On the discrete level, we assume that the eikonal equation is solved on a triangulation formed
     by $N_V$ vertices and $N_S$ associated triangles. This means that for a tensor field
     $\mathbf{M}\in\mathbb{R}^{N_S\times d\times d}$, the solver computes a solution vector
-    $\mathbf{u}\in\mathbb{R}^{N_V}$. through iterative updates
+    $\mathbf{u}\in\mathbb{R}^{N_V}$ through iterative updates
 
     $$
         \mathbf{u}^{(j+1)} = \mathbf{G}(\mathbf{u}^{(j)}, \mathbf{M}),
@@ -124,7 +125,7 @@ class Solver(eqx.Module):
 
     The Eikonax solver works on the vertex level,
     meaning that it considers updates from all adjacent triangles to a vertex, instead of all
-    updates for all vertices per triangle. This allows to establish causality in the final solution,
+    updates for all vertices per triangle. This allows establishing causality in the final solution,
     which is important for the efficient computation of parametric derivatives.
     The solver class computes the global update with vectorized forms of the methods implemented in
     the [`corefunctions`][eikonax.corefunctions] module. The iteration over this update is
@@ -156,15 +157,15 @@ class Solver(eqx.Module):
         update with the loop from the solver settings.
 
         !!! note
-            The derivator expects the metric tensor field as used in the inner product for the
+            The solver expects the metric tensor field as used in the inner product for the
             update stencil of the eikonal equation. This is the **INVERSE** of the conductivity
             tensor, which is the actual tensor field in the eikonal equation. The
             [`Tensorfield`][eikonax.tensorfield.TensorField] component provides the inverse tensor
             field.
 
         Args:
-            tensor_field (jax.Array): Parameter field for which to solve the Eikonal equation.
-                Provides an anisotropy tensor for each simplex of the mesh.
+            tensor_field (jax.Array): Metric tensor field for which to solve the Eikonal equation,
+                see the note above. Provides one tensor for each simplex of the mesh.
 
         Raises:
             ValueError: Checks that tensor field and initial sites are compatible with the mesh,
@@ -303,6 +304,10 @@ class _GlobalUpdate(eqx.Module):
     The loops are independent of the solver, and only require a function that maps one iterate to
     the next one. This function is a JAX pytree, so that JIT-compiled loops are not recompiled for
     every new tensor field.
+
+    Attributes:
+        solver (Solver): Solver that provides the mesh, the initial sites, and the update rule
+        tensor_field (jax.Array): Metric tensor field, fixed for all iterations
     """
 
     solver: Solver
@@ -311,5 +316,12 @@ class _GlobalUpdate(eqx.Module):
     def __call__(
         self, solution_vector: jtFloat[jax.Array, "num_vertices"]
     ) -> jtFloat[jax.Array, "num_vertices"]:
-        """Compute the next iterate."""
+        """Compute the next iterate.
+
+        Args:
+            solution_vector (jax.Array): Current iterate
+
+        Returns:
+            jax.Array: Next iterate
+        """
         return self.solver._compute_global_update(solution_vector, self.tensor_field)  # noqa: SLF001

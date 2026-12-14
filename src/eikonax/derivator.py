@@ -10,6 +10,9 @@ point/adjoint property of the Eikonax solver to evaluate total parametric deriva
 Classes:
     PartialDerivator: Component for computing partial derivatives of the Godunov Update operator
     DerivativeSolver: Main component for obtaining gradients from partial derivatives
+
+Functions:
+    compute_eikonax_jacobian: Dense Jacobian from repeated adjoint solves, for small test cases
 """
 
 import equinox as eqx
@@ -34,7 +37,7 @@ class PartialDerivator(eqx.Module):
 
     Given a tensor field $M$ and a solution vector $u$, the partial derivator computes the partial
     derivatives of the global Eikonax update operator with respect to the solution vector,
-    $\mathbf{G}_u(\mathbf{u}, \mathbf{m})$, and the tensor field,
+    $\mathbf{G}_u(\mathbf{u}, \mathbf{M})$, and the tensor field,
     $\mathbf{G}_M(\mathbf{u}, \mathbf{M})$. All derivatives are computed on the vertex level,
     exploiting the locality of interactions in the update operator (only adjacent simplices are
     considered). Therefore, we can indeed assemble the complete derivative operators as sparse data
@@ -53,6 +56,12 @@ class PartialDerivator(eqx.Module):
         site, e.g., in a disconnected part of the mesh. Their values are constants, so all
         derivatives of their updates are set to zero. An initial site that is lowered by the wave
         of another site is treated as a normal vertex.
+
+    Attributes:
+        mesh_data (preprocessing.MeshData): Mesh of the solver
+        initial_guess (jax.Array): Initial solution vector of the solver, see
+            [`Solver.initial_guess`][eikonax.solver.Solver.initial_guess]
+        update_rule (corefunctions.AbstractUpdateRule): Update rule of the solver
 
     Methods:
         compute_partial_derivatives: Compute the partial derivatives of the Godunov update operator
@@ -95,7 +104,8 @@ class PartialDerivator(eqx.Module):
         This method provides the main interface for computing the partial derivatives of the global
         Eikonax update operator with respect to the solution vector and the parameter tensor field.
         The updates are computed locally for each vertex, such that the resulting data structures
-        are sparse. Subsequently, further zero entries are removed to reduce the memory footprint.
+        are sparse. Explicit zeros are kept in the result, and removed on the conversion with
+        [`convert_to_scipy_sparse`][eikonax.linalg.convert_to_scipy_sparse].
         The derivatives computed in this component can be utilized to compute the total parametric
         derivative via a fix point equation, given that the provided solution vector is that
         fix point.
@@ -111,8 +121,8 @@ class PartialDerivator(eqx.Module):
             field.
 
         Args:
-            solution_vector (jax.Array): Current solution
-            tensor_field (jax.Array): Parameter field
+            solution_vector (jax.Array): Solution vector of a forward solve
+            tensor_field (jax.Array): Metric tensor field of that forward solve
 
         Returns:
             tuple[eikonax.linalg.EikonaxSparseMatrix, eikonax.linalg.DerivatorSparseTensor]:
@@ -325,7 +335,8 @@ class DerivativeSolver:
     *Now comes the catch*: Through the strict causality of the Godunov update operator, we can find
     a unique and consistent ordering of vertex indices, such that the solution at a vertex $i$ is
     only informed by the solution at a vertex $j$, if $j$ occurs before $i$ in that ordering. The
-    matrix $\mathbf{G}_u$ is thus (almost always) a directed, acyclic graph.
+    graph of $\mathbf{G}_u$, with an edge from vertex $j$ to $i$ for every non-zero entry
+    $(\mathbf{G}_u)_{ij}$, is thus (almost always) directed and acyclic.
     This means that there is an orthogonal permutation matrix $\mathbf{P}$ such that for
     $\bar{\mathbf{G}}_u = \mathbf{P}\mathbf{G}_u\mathbf{P}^T$ an entry $(\bar{\mathbf{G}}_u)_{ij}$
     is only non-zero if $i > j$. In total, we can write
@@ -362,10 +373,8 @@ class DerivativeSolver:
 
     !!! info "Change in tooling"
         In the `DerivativeSolver`, we leave JAX and fall back to the `numpy`/`scipy` stack. While
-        the sequential solver operation should not be mush slower on the CPU, we have to transfer
-        the data back from the offloading device. We plan to implement a GPU-compatible solver with
-        [CuPy](https://cupy.dev/) in a future version, or in JAX as soon as it offers the necessary
-        linear algebra tools.
+        the sequential solver operation should not be much slower on the CPU, we have to transfer
+        the data back from the offloading device.
 
     !!! info "Precision"
         Like the rest of Eikonax, the solver computes in single precision. The system matrix is
@@ -377,6 +386,8 @@ class DerivativeSolver:
     Methods:
         solve_backward: Solve the linear system for the adjoint variable
         solve_forward: Solve the transposed (tangent) linear system
+        sparse_system_matrix: Property, the permuted system matrix $\bar{\mathbf{A}}$
+        sparse_permutation_matrix: Property, the permutation matrix $\mathbf{P}$
     """
 
     # ----------------------------------------------------------------------------------------------
@@ -384,11 +395,12 @@ class DerivativeSolver:
         r"""Constructor for the derivative solver.
 
         Initializes the causality-inspired permutation matrix $\mathbf{P}$ from a topological
-        order of the dependency graph of $\mathbf{G}_u$, and afterwards the permuted system matrix
-        $\bar{\mathbf{A}}$, which is triangular.
+        order of the strongly connected components of the dependency graph of $\mathbf{G}_u$, and
+        afterwards the permuted system matrix $\bar{\mathbf{A}}$, which is block triangular (and
+        triangular if the graph has no cycles).
 
         Args:
-            sparse_partial_update_solution (scipy.sparray): Sparse matrix
+            sparse_partial_update_solution (scipy.sparse.sparray): Sparse matrix
                 representing $\mathbf{G}_u$ with shape `(num_vertices, num_vertices)`. Any SciPy
                 sparse format is accepted as long as it supports conversion to CSC via
                 ``.tocsc()`` (e.g. ``coo_array``, ``coo_matrix``, ``csr_matrix``). The
@@ -418,15 +430,15 @@ class DerivativeSolver:
     # ----------------------------------------------------------------------------------------------
     def solve_backward(
         self, right_hand_side: jtFloat[jax.Array | npt.NDArray, "num_vertices"]
-    ) -> jtFloat[npt.NDArray, "num_parameters"]:
-        r"""Solve the linear system for the parametric gradient.
+    ) -> jtFloat[npt.NDArray, "num_vertices"]:
+        r"""Solve the linear system for the adjoint variable.
 
-        Following the notation from the class docstring,this method solves the linear system for
-        the adjoint variable $\mathbf{v}$. Given a right-hand-side $\mathbf{l}_u$, this is a three-
-        step process:
+        Following the notation from the class docstring, this method solves the linear system for
+        the adjoint variable $\mathbf{v}$. Given a right-hand-side $\mathbf{l}_u$, this is a
+        three-step process:
 
-        1. Permute the right hand side $\bar{l}_u = \mathbf{P}l_u$
-        2. Solve the linear system $\bar{\mathbf{A}}\bar{\mathbf{v}} = \bar{l}_u$
+        1. Permute the right hand side $\bar{\mathbf{l}}_u = \mathbf{P}\mathbf{l}_u$
+        2. Solve the linear system $\bar{\mathbf{A}}\bar{\mathbf{v}} = \bar{\mathbf{l}}_u$
         3. Permute solution back to the original ordering
             $\mathbf{v} = \mathbf{P}^T\bar{\mathbf{v}}$
 
@@ -480,7 +492,17 @@ class DerivativeSolver:
     def _validated_right_hand_side(
         self, right_hand_side: jtFloat[jax.Array | npt.NDArray, "num_vertices"]
     ) -> npt.NDArray:
-        """Convert the right-hand side to `float32` and check its size against the system."""
+        """Convert the right-hand side to `float32` and check its size against the system.
+
+        Args:
+            right_hand_side (jax.Array | npt.NDArray): Right-hand side of a linear system solve
+
+        Raises:
+            ValueError: If the right-hand side does not have shape `(num_vertices,)`
+
+        Returns:
+            npt.NDArray: Right-hand side as `float32` array
+        """
         right_hand_side = np.asarray(right_hand_side, dtype=np.float32)
         num_points = self._sparse_system_matrix.shape[0]
         if right_hand_side.shape != (num_points,):
@@ -505,6 +527,15 @@ class DerivativeSolver:
         the tensor field, the minimizing update of a triangle can use a vertex with a larger value
         than the updated one. Two vertices can even update each other, which gives a component of
         two vertices (a cycle); $\mathbf{I} - \mathbf{G}_u$ is regular nevertheless.
+
+        Args:
+            sparse_partial_update_solution (scipy.sparse.sparray): Sparse matrix representing
+                $\mathbf{G}_u$
+            num_points (int): Number of vertices
+
+        Returns:
+            scipy.sparse.csc_matrix: Permutation matrix $\mathbf{P}$, the row $i$ has its entry
+                in the column of the vertex at position $i$ of the ordering
         """
         coo = sparse_partial_update_solution.tocoo()
         structural = coo.data != 0
@@ -534,7 +565,18 @@ class DerivativeSolver:
         targets: jtInt[npt.NDArray, "num_edges"],
         num_points: int,
     ) -> jtInt[npt.NDArray, "num_vertices"]:
-        """Order the vertices topologically by their strongly connected components."""
+        """Order the vertices topologically by their strongly connected components.
+
+        Args:
+            components (list[list[int]]): Vertices of each strongly connected component
+            sources (npt.NDArray): Vertex that is used, for every edge of the dependency graph
+            targets (npt.NDArray): Vertex that is updated, for every edge of the dependency graph
+            num_points (int): Number of vertices
+
+        Returns:
+            npt.NDArray: Vertex indices in topological order, vertices of the same component
+                are consecutive
+        """
         sizes = np.fromiter((len(component) for component in components), dtype=np.int64)
         members = np.fromiter(
             (vertex for component in components for vertex in component), dtype=np.int64
@@ -575,6 +617,10 @@ class DerivativeSolver:
                 ``.tocsc()``.
             num_points (int): Number of points (vertices) in the system; used to build
                 the identity matrix and shape the final system matrix.
+
+        Returns:
+            scipy.sparse.csc_matrix: Permuted system matrix
+                $\bar{\mathbf{A}} = \mathbf{P}(\mathbf{I} - \mathbf{G}_u)^T\mathbf{P}^T$
         """
         sparse_partial_update_solution = sparse_partial_update_solution.tocsc().astype(np.float32)
         sparse_identity_matrix = sp.identity(num_points, dtype=np.float32, format="csc")
@@ -605,7 +651,11 @@ def compute_eikonax_jacobian(
     derivative_solver: DerivativeSolver,
     partial_derivative_parameter: sp.sparray,
 ) -> jtFloat[npt.NDArray, "num_vertices num_parameters"]:
-    """Compute Jacobian from concatenation of gradients, computed with unit vector RHS.
+    r"""Compute Jacobian from concatenation of gradients, computed with unit vector RHS.
+
+    The Jacobian $\mathbf{J} = (\mathbf{I} - \mathbf{G}_u)^{-1}\mathbf{G}_m$ is assembled
+    row by row. Row $i$ is the gradient of the solution at vertex $i$, i.e., the adjoint
+    solution for the $i$-th unit vector as right-hand side, multiplied with $\mathbf{G}_m$.
 
     !!! warning
 
@@ -613,17 +663,13 @@ def compute_eikonax_jacobian(
 
     Args:
         derivative_solver (DerivativeSolver): Initialized derivative solver object.
-        partial_derivative_parameter (scipy.sparse matrix-like or numpy.ndarray):
-            Partial derivative of the global update operator with respect to the parameter
-            vector/parameters. Should support matrix-vector multiplication or transposed
-            multiplication with the adjoint vector; typical inputs are SciPy sparse
-            matrices/arrays (e.g. ``coo_array``, ``csr_matrix``) or dense NumPy arrays with
-            shape (N_V, M).
+        partial_derivative_parameter (scipy.sparse.sparray): Partial derivative $\mathbf{G}_m$ of
+            the global update operator with respect to the parameter vector, with shape
+            (N_V, M). Any SciPy sparse array is accepted that supports the product of its
+            transpose with a vector, e.g., `coo_array` or `csr_array`.
 
     Returns:
-        jtFloat[npt.NDArray, "num_vertices num_parameters"]: Dense Jacobian matrix with shape
-            (N_V, M). Note: this routine builds the full dense Jacobian and is intended only for
-            small problems.
+        npt.NDArray: Dense Jacobian matrix with shape (N_V, M).
     """
     rhs_adjoint = np.zeros(derivative_solver.sparse_permutation_matrix.shape[0], dtype=np.float32)
     jacobian = []

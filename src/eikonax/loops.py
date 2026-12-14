@@ -43,7 +43,16 @@ _INTERNAL_FRAMES = (str(Path(__file__).parent), str(Path(eqx.__file__).parent), 
 def _check_tolerance(
     tolerance: jtFloat[jax.Array, ""], target: Real, max_num_iterations: int
 ) -> bool:
-    """Compare the final tolerance to the target, and warn if the target is missed."""
+    """Compare the final tolerance to the target, and warn if the target is missed.
+
+    Args:
+        tolerance (jax.Array): Final tolerance of a run, i.e., the change between the last iterates
+        target (Real): Tolerance that the run should reach
+        max_num_iterations (int): Maximum number of iterations of the loop, for the message
+
+    Returns:
+        bool: `True` if the target is reached, `False` otherwise
+    """
     converged = bool(tolerance <= target)
     if not converged:
         warnings.warn(
@@ -184,7 +193,7 @@ class JittedWhileLoop(AbstractLoop):
     ) -> tuple[
         jtFloat[jax.Array, "num_vertices"], int | jtInt[jax.Array, ""], jtFloat[jax.Array, ""]
     ]:
-        """Run the loop until the tolerance is reached or `max_num_iterations` is exceeded.
+        """Run the loop until the tolerance or `max_num_iterations` is reached.
 
         Args:
             update_function (Callable[[jax.Array], jax.Array]): Global update operator
@@ -257,7 +266,7 @@ class NonJittedWhileLoop(AbstractLoop):
     ) -> tuple[
         jtFloat[jax.Array, "num_vertices"], int | jtInt[jax.Array, ""], jtFloat[jax.Array, ""]
     ]:
-        """Run the loop until the tolerance is reached or `max_num_iterations` is exceeded.
+        """Run the loop until the tolerance or `max_num_iterations` is reached.
 
         Args:
             update_function (Callable[[jax.Array], jax.Array]): Global update operator

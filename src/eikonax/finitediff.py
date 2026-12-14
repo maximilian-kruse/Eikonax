@@ -9,8 +9,10 @@ Functions:
     finite_diff_1_forward: Forward finite difference approximation of a first order derivative
     finite_diff_1_backward: Backward finite difference approximation of a first order derivative
     finite_diff_1_central: Central finite difference approximation of a first order derivative
-    compute_fd_jacobian: Compute the Jacobian of the Eikonal equation w.r.t. to parameter with
-        finite differences
+    run_eikonax_with_tensorfield: Solve the Eikonal equation for a parameter vector, as the
+        function to differentiate
+    compute_fd_jacobian: Compute the Jacobian of the Eikonal equation w.r.t. a parameter vector
+        with finite differences
 """
 
 from collections.abc import Callable
@@ -167,7 +169,7 @@ def compute_fd_jacobian(
     r"""Finite Difference Jacobian.
 
     Compute the Jacobian of the discrete Eikonal equation solution $\mathbf{u}\in\mathbb{R}^N$
-    w.r.t. to a parameter vector $\mathbf{m}\in\mathbb{R}^M$ with finite differences.
+    w.r.t. a parameter vector $\mathbf{m}\in\mathbb{R}^M$ with finite differences.
 
     !!! warning
         This method should only be used for small problems.
@@ -175,12 +177,14 @@ def compute_fd_jacobian(
     Args:
         eikonax_solver (solver.Solver): Initialized solver object
         tensor_field (tensorfield.TensorField): Initialized tensor field object
-        stencil (Callable): Finite difference stencil to use for computation
+        stencil (Callable): Finite difference stencil to use for computation, one of the functions
+            `finite_diff_1_forward`, `finite_diff_1_backward`, or `finite_diff_1_central` of this
+            module, called as `stencil(func, eval_point, step_width, index)`
         eval_point (npt.NDArray): Parameter vector at which to approximate derivative
-        step_width (float): Step with in FD stencil
+        step_width (float): Step width in FD stencil
 
     Returns:
-        npt.NDArray: (Dense) Jacobian matrix
+        npt.NDArray: (Dense) Jacobian matrix with shape (N, M)
     """
     eval_func = partial(
         run_eikonax_with_tensorfield, eikonax_solver=eikonax_solver, tensor_field=tensor_field

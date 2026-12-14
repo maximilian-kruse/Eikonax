@@ -25,7 +25,8 @@ Classes:
     LinearScalarMap: Simple one-to-one map from global to simplex parameters
     AbstractSimplexTensor: ABC interface contract for assembly of the tensor field
     LinearScalarSimplexTensor: SimplexTensor implementation relying on one parameter per simplex
-    InvLinearScalarSimplexTensor: SimplexTensor implementation relying on one parameter per simplex
+    InvLinearScalarSimplexTensor: SimplexTensor implementation with the inverse of one parameter per
+        simplex
     TensorField: Tensor field component
 """
 
@@ -91,7 +92,7 @@ class AbstractVectorToSimplicesMap(eqx.Module):
     ]:
         r"""Interface for vector-to-simplex mapping derivative.
 
-        The derivative of the simplex mapping for a given `simplex_ind` is a `num_local_parameters`
+        The derivative of the simplex mapping for a given `simplex_ind` is a `num_parameters_local`
         $\times$ `num_parameters` Jacobian matrix, where the only non-zero entries are in the
         columns corresponding to the values in the global parameter that are used for the current
         simplex. The corresponding entries are typically identical to one. This method returns
@@ -148,7 +149,7 @@ class LinearScalarMap(AbstractVectorToSimplicesMap):
         jtReal[jax.Array, "num_parameters_local num_parameters_mapped"],
         jtInt[jax.Array, "num_parameters_mapped"],
     ]:
-        """Return sparse representation of Jacobi matrix, in this case two arrays of size one.
+        """Return sparse representation of the Jacobian matrix, in this case two arrays of size one.
 
         Args:
             simplex_ind (int): Index of the simplex under consideration.
@@ -215,7 +216,7 @@ class AbstractSimplexTensor(eqx.Module):
         self,
         simplex_ind: jtInt[jax.Array, ""],
         parameters: jtFloat[jax.Array, "num_parameters_local"],
-    ) -> jtFloat[jax.Array, "dim dim num_local_parameters"]:
+    ) -> jtFloat[jax.Array, "dim dim num_parameters_local"]:
         r"""Parametric derivative of the `assemble` method.
 
         Given a parameter array of size $m_s$, the method returns a Jacobian tensor of size
@@ -232,7 +233,7 @@ class AbstractSimplexTensor(eqx.Module):
 
         Returns:
             jax.Array: Jacobian tensor for the simplex under consideration with shape
-                (dim, dim, num_local_parameters).
+                (dim, dim, num_parameters_local).
         """
         raise NotImplementedError
 
@@ -258,7 +259,7 @@ class LinearScalarSimplexTensor(AbstractSimplexTensor):
     ) -> jtFloat[jax.Array, "dim dim"]:
         """Assemble tensor for given simplex.
 
-        the `parameters` argument is a scalar here, and `_simplex_ind` is not used.
+        The `parameters` argument is a scalar here, and `_simplex_ind` is not used.
 
         Args:
             _simplex_ind (int): Index of simplex under consideration (not used).
@@ -275,7 +276,7 @@ class LinearScalarSimplexTensor(AbstractSimplexTensor):
         self,
         _simplex_ind: jtInt[jax.Array, ""],
         _parameters: jtFloat[jax.Array, "num_parameters_local"],
-    ) -> jtFloat[jax.Array, "dim dim num_local_parameters"]:
+    ) -> jtFloat[jax.Array, "dim dim num_parameters_local"]:
         """Parametric derivative of the `assemble` method.
 
         Args:
@@ -327,8 +328,8 @@ class InvLinearScalarSimplexTensor(AbstractSimplexTensor):
     def derivative(
         self,
         _simplex_ind: jtInt[jax.Array, ""],
-        parameters: jtFloat[jax.Array, "num_local_parameters"],
-    ) -> jtFloat[jax.Array, "dim dim num_local_parameters"]:
+        parameters: jtFloat[jax.Array, "num_parameters_local"],
+    ) -> jtFloat[jax.Array, "dim dim num_parameters_local"]:
         """Parametric derivative of the `assemble` method.
 
         Args:
@@ -353,13 +354,13 @@ class TensorField(eqx.Module):
     according to the composition over inheritance principle. They constitute the full mapping
     $\mathbf{M}(\mathbf{m})$ from the global parameter vector to the tensor field over all mesh
     faces (simplices). In addition, they provide the parametric derivative
-    $\frac{d\mathbf{M}}{\mathbf{m}}$ of that mapping. Tensor fields are completely independent from
+    $\frac{d\mathbf{M}}{d\mathbf{m}}$ of that mapping. Tensor fields are completely independent from
     the Eikonax solver and derivator, but the output of these two components can be used to compute
-    the partial derivative $\mathbf{G}_m = \frac{du}{d\mathbf{M}}\frac{d\mathbf{M}}{\mathbf{m}}$.
+    the partial derivative $\mathbf{G}_m = \frac{du}{d\mathbf{M}}\frac{d\mathbf{M}}{d\mathbf{m}}$.
 
     Methods:
         assemble_field: Assemble the tensor field for the given parameter vector
-        assemble_jacobian: Assemble the parametric derivative $\frac{d\mathbf{M}}{\mathbf{m}}$
+        assemble_jacobian: Assemble the parametric derivative $\frac{d\mathbf{M}}{d\mathbf{m}}$
             of the tensor field
     """
 
