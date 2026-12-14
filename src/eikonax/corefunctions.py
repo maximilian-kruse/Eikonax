@@ -122,13 +122,15 @@ def _compute_optimal_update_parameters(
     r"""Compute the optimal update parameter for the solution of the Eikonal equation.
 
     The function works for the update within a given triangle. The solutions of the unconstrained
-    minimization problem are given as the roots of a quadratic polynomial. For the local metric
-    tensor $M_s$ for the given simplex, the set of known solution values $\mathbf{U}_{jk}$, and the
-    simplex edges $\mathbf{E}_{ijk}$, we have that
+    minimization problem are given as the roots of a quadratic polynomial. For the vertex $i$ to be
+    updated from the triangle $(i, j, k)$, the edges are $\mathbf{e}_{ji} = \mathbf{x}_i -
+    \mathbf{x}_j$ and $\mathbf{e}_{jk} = \mathbf{x}_k - \mathbf{x}_j$. For the local conductivity
+    tensor $M_s$ for the given simplex (the function receives its inverse, the metric), the set of
+    known solution values $\mathbf{U}_{jk}$, and the simplex edges $\mathbf{E}_{ijk}$, we have that
 
     $$
         \lambda_{1/2}(\mathbf{M}_{s},\mathbf{U}_{jk},\mathbf{E}_{ijk}) =
-        \frac{(\mathbf{e}_{jk},\mathbf{M}_{s}^{-1}\mathbf{e}_{ki})
+        \frac{(\mathbf{e}_{jk},\mathbf{M}_{s}^{-1}\mathbf{e}_{ji})
         \pm c(\mathbf{M}_{s},\mathbf{U}_{jk},\mathbf{E}_{ijk})}{(\mathbf{e}_{jk},
         \mathbf{M}_{s}^{-1}\mathbf{e}_{jk})},
     $$
@@ -138,13 +140,19 @@ def _compute_optimal_update_parameters(
     $$
         c(\mathbf{M}_{s},\mathbf{U}_{jk},\mathbf{E}_{ijk}) =
         (u_k - u_j) \sqrt{\frac{(\mathbf{e}_{jk},\mathbf{M}_{s}^{-1}\mathbf{e}_{jk})
-        (\mathbf{e}_{ki},\mathbf{M}_{s}^{-1}\mathbf{e}_{ki})
-        - (\mathbf{e}_{jk},\mathbf{M}_{s}^{-1}\mathbf{e}_{ki})^2}
+        (\mathbf{e}_{ji},\mathbf{M}_{s}^{-1}\mathbf{e}_{ji})
+        - (\mathbf{e}_{jk},\mathbf{M}_{s}^{-1}\mathbf{e}_{ji})^2}
         {(\mathbf{e}_{jk},\mathbf{M}_{s}^{-1}\mathbf{e}_{jk}) - (u_k - u_j)^2}}.
     $$
 
-    These roots may or may not lie inside the feasible region $[0,1]$.The function returns both
-    solutions, which are then further processed in the calling wrapper.
+    These roots may or may not lie inside the feasible region $[0,1]$. The function returns both
+    solutions, which are then further processed in the calling wrapper. Only one of the two roots,
+    $\lambda_2$ for the sign convention above, is a stationary point of the update, the other one
+    solves the squared stationarity condition, but not the original one. Keeping it is harmless: the
+    update is evaluated for every candidate, and the minimum is taken, so a spurious candidate
+    only gives a valid upper bound. If $(u_k - u_j)^2 \geq (\mathbf{e}_{jk},
+    \mathbf{M}_{s}^{-1}\mathbf{e}_{jk})$, the roots are imaginary, and the update is attained at
+    the boundary of $[0,1]$. They are then returned as $\pm\infty$.
     """
     u_j, u_k = solution_values
     e_ji, _, e_jk = edges
@@ -191,7 +199,8 @@ def compute_fixed_update(
     Args:
         solution_values (jax.Array): Current solution values at opposite vertices j and k,
             as per the previous iteration
-        parameter_tensor (jax.Array): Conductivity tensor for the current triangle
+        parameter_tensor (jax.Array): Metric tensor of the current triangle, i.e., the inverse of
+            the conductivity tensor $\mathbf{M}_s$
         lambda_value (jax.Array): Optimal update parameter
         edges (tuple[jax.Array, jax.Array, jax.Array]): Edge vectors of the triangle under
             consideration

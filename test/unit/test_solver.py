@@ -62,3 +62,19 @@ def test_initial_guess_is_max_value_with_initial_values_at_sites(mesh_data):
     expected = np.full(mesh_data.num_vertices, 7.0)
     expected[[1, 3]] = (0.25, 0.5)
     np.testing.assert_array_equal(eikonax_solver.initial_guess(), expected)
+
+
+# --------------------------------------------------------------------------------------------------
+@pytest.mark.parametrize(
+    "invalid_tensor",
+    [np.diag([1.0, -1.0]), np.zeros((2, 2)), np.full((2, 2), np.nan), np.diag([1.0, np.inf])],
+    ids=["indefinite", "zero", "nan", "infinite"],
+)
+def test_run_rejects_tensor_field_that_is_not_positive_definite(
+    mesh_data, initial_sites, tensor_field, invalid_tensor
+):
+    tensor_field = np.array(tensor_field)
+    tensor_field[2] = invalid_tensor
+    eikonax_solver = solver.Solver(mesh_data, _solver_data(), initial_sites)
+    with pytest.raises(ValueError, match=r"positive definite.*1 of \d+ tensors.*simplex 2"):
+        eikonax_solver.run(tensor_field)

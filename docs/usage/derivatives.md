@@ -166,7 +166,7 @@ which efficiently contracts the two sparse tensors and returns an
 
 
 ## Derivative Solver
-With the partial derivatives, we can now set up a sparse, triangular equation system for computing discrete adjoints,
+With the partial derivatives, we can now set up a sparse, block-triangular equation system for computing discrete adjoints (it is triangular up to small blocks of mutually dependent vertices, which occur on triangles that are obtuse in the metric of the tensor field),
 and subsequently the gradient $\mathbf{g}$. The rational behind this procedure is explained in more detail 
 [here][eikonax.derivator.DerivativeSolver]. 
 

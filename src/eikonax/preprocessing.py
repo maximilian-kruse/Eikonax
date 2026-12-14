@@ -77,7 +77,8 @@ class InitialSites(eqx.Module):
     For a unique solution of the state-constrained Eikonal equation, the solution values need to be
     given a number of initial points (at least one). Multiple initial sites need to be compatible,
     in the sense that the arrival time from another source is not smaller than the initial value
-    itself.
+    itself. Otherwise, the site is lowered by the wave of the other source, as the solution is the
+    minimum over all sources. The derivatives account for this.
 
     Attributes:
         inds (jax.Array | npt.NDArray): The indices of the nodes where the initial sites are placed.
@@ -97,9 +98,14 @@ class InitialSites(eqx.Module):
         Args:
             inds (jax.Array | npt.NDArray | Iterable): Vertex indices of the initial sites
             values (jax.Array | npt.NDArray | Iterable): Values at the initial sites
+
+        Raises:
+            ValueError: If a vertex index appears more than once among the initial sites.
         """
         self.inds = jnp.array(inds, dtype=jnp.int32)
         self.values = jnp.array(values, dtype=jnp.float32)
+        if np.unique(np.asarray(self.inds)).size != self.inds.size:
+            raise ValueError("Initial site indices need to be unique.")
 
 
 # ==================================================================================================

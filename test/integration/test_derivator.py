@@ -303,6 +303,7 @@ def _two_disconnected_squares() -> tuple[np.ndarray, np.ndarray]:
     )
 
 
+@pytest.mark.filterwarnings("ignore::eikonax.solver.UnreachedVerticesWarning")
 def test_derivatives_for_mesh_with_vertices_not_reached_by_any_initial_site():
     """The unreached part stays at `max_value`, it is constant and must not make a singular system.
 

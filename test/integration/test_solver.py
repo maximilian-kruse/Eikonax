@@ -247,3 +247,69 @@ def test_loop_types_agree_for_random_anisotropic_tensor_field(mesh_setup_10x10):
     assert np.abs(solutions["jitted_while"] - uniform_solution).max() > 1e-2  # tensors matter
     for loop_type in ("nonjitted_while", "jitted_for"):
         np.testing.assert_allclose(solutions[loop_type], solutions["jitted_while"], rtol=1e-5)
+
+
+# ==================================================================================================
+def _two_disconnected_squares() -> tuple[np.ndarray, np.ndarray]:
+    vertices, simplices = preprocessing.create_test_mesh((0, 1), (0, 1), 5, 5)
+    return (
+        np.vstack((vertices, vertices + np.array([3.0, 0.0]))),
+        np.vstack((simplices, simplices + vertices.shape[0])),
+    )
+
+
+def _solve_on(
+    vertices: np.ndarray, simplices: np.ndarray, loop: loops.AbstractLoop, max_value: int
+) -> solver.Solution:
+    solver_data = solver.SolverData(
+        loop=loop, max_value=max_value, update_rule=corefunctions.HardUpdateRule()
+    )
+    eikonax_solver = solver.Solver(
+        preprocessing.MeshData(vertices=vertices, simplices=simplices),
+        solver_data,
+        preprocessing.InitialSites(inds=(0,), values=(0.0,)),
+    )
+    return eikonax_solver.run(np.broadcast_to(np.identity(2), (simplices.shape[0], 2, 2)))
+
+
+# --------------------------------------------------------------------------------------------------
+@pytest.mark.parametrize("loop_type", ["jitted_while", "nonjitted_while"])
+def test_solver_warns_about_vertices_that_no_initial_site_reaches(loop_type):
+    vertices, simplices = _two_disconnected_squares()
+    with pytest.warns(solver.UnreachedVerticesWarning, match="25 of 50 vertices") as record:
+        solution = _solve_on(vertices, simplices, _loop(loop_type, 1000), max_value=1000)
+    assert record[0].filename == __file__  # points to the caller of `Solver.run`
+    assert solution.converged is True
+    assert solution.num_unreached == 25
+    np.testing.assert_array_equal(solution.values[25:], 1000)
+
+
+# --------------------------------------------------------------------------------------------------
+def test_solver_warns_if_max_value_is_smaller_than_the_solution():
+    vertices, simplices = preprocessing.create_test_mesh((0, 3), (0, 3), 10, 10)
+    with pytest.warns(solver.UnreachedVerticesWarning, match="max_value=2"):
+        solution = _solve_on(vertices, simplices, _loop("jitted_while", 1000), max_value=2)
+    assert 0 < solution.num_unreached < vertices.shape[0]
+    assert solution.values.max() == 2  # the solution is clipped to max_value
+
+
+# --------------------------------------------------------------------------------------------------
+@pytest.mark.parametrize("loop_type", ["jitted_while", "nonjitted_while", "jitted_for"])
+def test_solver_without_unreached_vertices_does_not_warn(loop_type):
+    vertices, simplices = preprocessing.create_test_mesh((0, 1), (0, 1), 6, 6)
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        solution = _solve_on(vertices, simplices, _loop(loop_type, 1000), max_value=1000)
+    assert solution.num_unreached == 0
+
+
+# --------------------------------------------------------------------------------------------------
+@pytest.mark.parametrize("loop_type", ["jitted_while", "nonjitted_while", "jitted_for"])
+def test_solver_that_has_not_converged_reports_unreached_vertices_without_extra_warning(loop_type):
+    """The wave has simply not arrived yet, the convergence warning is the relevant one."""
+    vertices, simplices = preprocessing.create_test_mesh((0, 1), (0, 1), 6, 6)
+    with warnings.catch_warnings(record=True) as record:
+        warnings.simplefilter("always")
+        solution = _solve_on(vertices, simplices, _loop(loop_type, 2), max_value=1000)
+    assert not any(issubclass(w.category, solver.UnreachedVerticesWarning) for w in record)
+    assert solution.num_unreached > 0

@@ -46,7 +46,7 @@ The resulting field has a circular region of slow conductivity around the center
 </figure>
 
 !!! info
-    We directly generate the inverse field $\mathbf{M}^{-1}$ as input for Eikonax, because the inverse is required to actually solve the eikonal equation.
+    We directly generate the inverse field $\mathbf{M}^{-1}$ as input for Eikonax, because the inverse is required to actually solve the eikonal equation. The solver checks that all tensors of this field are finite and positive definite, and raises a `ValueError` otherwise.
 
 ## Solver Setup
 
@@ -68,6 +68,7 @@ For a well-defined solution of the eikonal equation, we further require a set of
 ```py
 initial_sites = preprocessing.InitialSites(inds=(0,), values=(0,))
 ```
+The vertex indices have to be unique. If several initial sites are given, their values should be compatible, i.e., the arrival time of the wave from another site should not be smaller than the initial value of a site. Otherwise, this site is lowered by the other wave, as the solution is the minimum over all sites.
 
 Lastly, we set up the configuration for the Eikonax solver via the [`SolverData`][eikonax.solver.SolverData] object:
 ```py
@@ -91,7 +92,7 @@ The above data class requires some further elaboration, which we give in the fol
     !!! info
         Reaching `max_num_iterations` before the `tolerance` raises no error, the partial solution is returned. The solver issues a [`ConvergenceWarning`][eikonax.loops.ConvergenceWarning] for the while loops, and the returned [`Solution`][eikonax.solver.Solution] records the outcome: `converged` is `False`, and `tolerance` shows how far the solver is from convergence. Loops with a fixed number of iterations have no convergence criterion, so `converged` is `None` and they never warn.
 
-- **`max_value`** is the value to which all vertices not belonging to the initial active set $\Gamma$ are initialized. For the algorithm to be well defined, this value needs to be larger than any value of the actual solution.
+- **`max_value`** is the value to which all vertices not belonging to the initial active set $\Gamma$ are initialized. For the algorithm to be well defined, this value needs to be larger than any value of the actual solution. Vertices that still have this value after a converged solve are counted in `Solution.num_unreached`, and the solver issues an [`UnreachedVerticesWarning`][eikonax.solver.UnreachedVerticesWarning]. Either `max_value` is too small, and the solution is clipped, or these vertices are not connected to any initial site, e.g., in a disconnected part of the mesh. Without a converged solve, e.g., for a fixed number of iterations, the wave might simply not have arrived yet, and only `num_unreached` is available.
 - **`update_rule`** determines how the update parameters $\lambda$ are restricted to the feasible interval $[0, 1]$. Two rules are available:
     1. [`HardUpdateRule`][eikonax.corefunctions.HardUpdateRule]: infeasible parameters are discarded. The update is continuous, but its derivative jumps where a parameter becomes infeasible.
     2. [`SoftUpdateRule`][eikonax.corefunctions.SoftUpdateRule]`(order, cutoff)`: parameters are mapped smoothly to $[0, 1]$ by [`compute_softminmax`][eikonax.corefunctions.compute_softminmax] with order $\kappa$ (`order`). Parameters further than `cutoff` away from $[0, 1]$ are discarded. This makes the update continuously differentiable, at the price of a bias that decreases with the order.
@@ -106,7 +107,7 @@ eikonax_solver = solver.Solver(mesh_data, solver_data, initial_sites)
 solution = eikonax_solver.run(tensor_field)
 ```
 
-A successful solver run returns a [`Solution`][eikonax.solver.Solution] data class, which contains the actual solution array, the number of performed iterations, the change between the last two iterates (the reached tolerance), and whether the solver `converged`. In our example, the solution of the eikonal equation looks like this:
+A successful solver run returns a [`Solution`][eikonax.solver.Solution] data class, which contains the actual solution array, the number of performed iterations, the change between the last two iterates (the reached tolerance), whether the solver `converged`, and the number of vertices that were not reached (`num_unreached`). In our example, the solution of the eikonal equation looks like this:
 
 <figure markdown="span">
   ![Solution](../images/ug_solve_solution.png){ width="700" }

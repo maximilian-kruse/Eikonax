@@ -62,3 +62,10 @@ def test_mesh_data_rejects_non_triangular_simplices():
     tetrahedra = np.array([[0, 1, 2, 3], [1, 2, 3, 4]], dtype=np.int32)
     with pytest.raises(BeartypeCallHintViolation):
         preprocessing.MeshData(vertices=vertices, simplices=tetrahedra)
+
+
+# --------------------------------------------------------------------------------------------------
+def test_initial_sites_reject_duplicate_vertex_indices():
+    with pytest.raises(ValueError, match="unique"):
+        preprocessing.InitialSites(inds=(3, 5, 3), values=(0.0, 0.1, 0.2))
+    preprocessing.InitialSites(inds=(3, 5), values=(0.0, 0.1))  # unique indices are fine
