@@ -345,8 +345,16 @@ class DerivativeSolver:
         [CuPy](https://cupy.dev/) in a future version, or in JAX as soon as it offers the necessary
         linear algebra tools.
 
+    !!! info "Precision"
+        Like the rest of Eikonax, the solver computes in single precision. The system matrix is
+        assembled and factorized in `float32`, and right-hand sides are cast to `float32` before
+        the solve, whatever precision they are given in. Results are `float32` arrays. As
+        $\mathbf{G}_u$ is computed in `float32` as well, there is nothing to gain from
+        a higher-precision right-hand side.
+
     Methods:
         solve_backward: Solve the linear system for the adjoint variable
+        solve_forward: Solve the transposed (tangent) linear system
     """
 
     # ----------------------------------------------------------------------------------------------

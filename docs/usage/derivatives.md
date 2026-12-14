@@ -178,6 +178,11 @@ output_partial_solution_scipy = linalg.convert_to_scipy_sparse(output_partial_so
 derivative_solver = derivator.DerivativeSolver(solution.values.size, output_partial_solution_scipy)
 ```
 
+!!! note "Precision"
+    The `DerivativeSolver` factorizes the system in single precision (`float32`), like the rest of Eikonax.
+    Right-hand sides, such as the loss gradient below, are cast to `float32` before the solve, and
+    the adjoint is returned in `float32`, irrespective of the precision of the input.
+
 We can now evaluate the discrete adjoint from a given loss gradient $\frac{dl}{d\mathbf{u}}$,
 ```py
 loss_grad = np.ones(solution.values.size)
