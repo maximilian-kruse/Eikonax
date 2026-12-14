@@ -30,30 +30,6 @@ dependencies = [
   "scipy>=1.16",
 ]
 
-[dependency-groups]
-test = [
-  "pytest>=8.4",
-  "pytest-cov>=6.2",
-  "pytest-xdist>=3.8",
-]
-docs = [
-  "git-cliff>=2.10",
-  "mkdocs-material>=9.6",
-  "mkdocs-autorefs>=1.4",
-  "mkdocstrings[python]>=0.30",
-]
-dev = [
-  "pre-commit>=4.3",
-  "ruff>=0.12.10",
-]
-examples = [
-      "jupyter>=1.1.1",
-    "matplotlib>=3.10.5",
-    "pandas>=2.3.2",
-    "pyvista[colormaps,jupyter]>=0.46.3",
-    "seaborn>=0.13.2",
-]
-
 
 # --------------------------------------------------------------------------------------------------
 [build-system]
@@ -63,13 +39,62 @@ build-backend = "hatchling.build"
 [tool.hatch.version]
 source = "vcs"
 
-[tool.uv]
-environments = ["sys_platform == 'linux'"]
-cache-keys = [
-  { file = "pyproject.toml" },
-  { git = { commit = true, tags = true } },
-]
-default-groups = []
+[tool.pixi.workspace]
+channels = ["conda-forge"]
+platforms = ["linux-64"]
+
+[tool.pixi.dependencies]
+python = ">=3.13"
+beartype = ">=0.21"
+equinox = ">=0.13"
+jax = ">=0.7"
+jaxtyping = ">=0.3"
+numpy = ">=2.2"
+rustworkx = ">=0.16"
+scipy = ">=1.16"
+
+[tool.pixi.pypi-dependencies]
+eikonax = { path = ".", editable = true }
+
+# -- Features and environments ---------------------------------------------------------------------
+[tool.pixi.feature.test.dependencies]
+pytest = ">=8.4"
+pytest-cov = ">=6.2"
+pytest-xdist = ">=3.8"
+
+[tool.pixi.feature.test.tasks]
+test = "pytest"
+
+[tool.pixi.feature.dev.dependencies]
+pre-commit = ">=4.3"
+ruff = ">=0.12.10"
+
+[tool.pixi.feature.dev.tasks]
+format = "ruff format src test"
+lint = "ruff check src test"
+
+[tool.pixi.feature.docs.dependencies]
+git-cliff = ">=2.10"
+mkdocs-material = ">=9.6"
+mkdocs-autorefs = ">=1.4"
+mkdocstrings-python = ">=1.18"
+
+[tool.pixi.feature.docs.tasks]
+docs = "mkdocs build"
+docs-serve = "mkdocs serve"
+
+[tool.pixi.feature.examples.dependencies]
+jupyter = ">=1.1.1"
+matplotlib = ">=3.10.5"
+pandas = ">=2.3.2"
+pyvista = ">=0.46.3"
+seaborn = ">=0.13.2"
+
+[tool.pixi.environments]
+default = { features = ["test", "dev"] }
+docs = { features = ["docs", "dev"] }
+examples = { features = ["examples"] }
+all = { features = ["test", "dev", "docs", "examples"] }
 
 
 # --------------------------------------------------------------------------------------------------
@@ -80,6 +105,7 @@ line-length = 100
 select = ["ALL"]
 ignore = [
   "COM812",
+  "CPY001",
   "EM101",
   "EM102",
   "FBT001",

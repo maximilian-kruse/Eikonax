@@ -1,7 +1,7 @@
 {
     "conventionalCommits.scopes": [
         "changelog",
-        "uv",
+        "pixi",
         "release",
         "ci",
         "coverage",

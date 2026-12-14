@@ -42,11 +42,11 @@ Eikonax is deployed as a python package, simply install via
 pip install eikonax[examples]
 ```
 
-For development, we recommend using the great [uv](https://docs.astral.sh/uv/) project management tool, for which Eikonax provides a universal lock file. To set up a reproducible environment, run
+For development, we use the [pixi](https://pixi.sh) package manager, which provides a lock file for a reproducible environment. To set up the default environment (tests and linting), run
 ```bash
-uv sync --all-groups
+pixi install
 ```
-in the project root directory.
+in the project root directory. Further environments exist for the documentation (`docs`), the notebooks (`examples`), and for everything together (`all`), e.g., `pixi install -e all`. Tasks are run with `pixi run`, e.g., `pixi run test`, `pixi run lint`, or `pixi run -e docs docs`.
 
 ## Documentation
 

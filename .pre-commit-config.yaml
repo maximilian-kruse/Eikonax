@@ -10,11 +10,6 @@ repos:
       - id: check-json
       - id: check-toml
 
-  - repo: https://github.com/astral-sh/uv-pre-commit
-    rev: 0.8.14
-    hooks:
-      - id: uv-lock
-
   - repo: https://github.com/astral-sh/ruff-pre-commit
     rev: v0.12.11
     hooks:
@@ -24,8 +19,3 @@ repos:
     rev: v0.24.1
     hooks:
       - id: validate-pyproject
-
-  - repo: https://github.com/python-jsonschema/check-jsonschema
-    rev: 0.33.3
-    hooks:
-      - id: check-github-workflows
