@@ -365,11 +365,7 @@ class DerivativeSolver:
     """
 
     # ----------------------------------------------------------------------------------------------
-    def __init__(
-        self,
-        num_points: int,
-        sparse_partial_update_solution: sp.sparray,
-    ) -> None:
+    def __init__(self, sparse_partial_update_solution: sp.sparray) -> None:
         r"""Constructor for the derivative solver.
 
         Initializes the causality-inspired permutation matrix $\mathbf{P}$ from a topological
@@ -377,14 +373,21 @@ class DerivativeSolver:
         $\bar{\mathbf{A}}$, which is triangular.
 
         Args:
-            num_points (int): Number of vertices of the mesh, i.e., the size of the Eikonal
-                solution. The ordering follows from the dependencies in $\mathbf{G}_u$.
             sparse_partial_update_solution (scipy.sparray): Sparse matrix
-                representing $\mathbf{G}_u$. Any SciPy sparse format is accepted as long
-                as it supports conversion to CSC via ``.tocsc()`` (e.g. ``coo_array``,
-                ``coo_matrix``, ``csr_matrix``). The implementation will convert it to
-                CSC internally.
+                representing $\mathbf{G}_u$ with shape `(num_vertices, num_vertices)`. Any SciPy
+                sparse format is accepted as long as it supports conversion to CSC via
+                ``.tocsc()`` (e.g. ``coo_array``, ``coo_matrix``, ``csr_matrix``). The
+                implementation will convert it to CSC internally.
+
+        Raises:
+            ValueError: If the matrix is not square
         """
+        num_points, num_columns = sparse_partial_update_solution.shape
+        if num_points != num_columns:
+            msg = (
+                f"G_u must be a square matrix, but has shape {sparse_partial_update_solution.shape}"
+            )
+            raise ValueError(msg)
         self._sparse_permutation_matrix = self._assemble_permutation_matrix(
             sparse_partial_update_solution, num_points
         )

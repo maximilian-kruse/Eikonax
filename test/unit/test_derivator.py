@@ -21,7 +21,7 @@ def _causal_system_matrix() -> sp.coo_array:
 # Tolerances: the float32 solves agree with a float64 reference to about 7e-8 (eps = 1.2e-7)
 def test_derivative_solver_follows_dependency_order():
     partial_solution = _causal_system_matrix()
-    derivative_solver = derivator.DerivativeSolver(4, partial_solution)
+    derivative_solver = derivator.DerivativeSolver(partial_solution)
     rhs = np.array([0.3, -1.0, 2.0, 0.5])
     system = np.eye(4) - partial_solution.toarray()
     np.testing.assert_allclose(
@@ -38,7 +38,7 @@ def test_derivative_solver_handles_mutual_dependencies():
     cols = [0, 3, 2, 1, 3]  # 2 <- 3 and 3 <- 2 (and 1), 4 <- 3
     values = [1.0, 1.0, 0.3, 0.7, 1.0]
     partial_solution = sp.coo_array((values, (rows, cols)), shape=(5, 5))
-    derivative_solver = derivator.DerivativeSolver(5, partial_solution)
+    derivative_solver = derivator.DerivativeSolver(partial_solution)
     rhs = np.array([0.3, -1.0, 2.0, 0.5, 1.5])
     system = np.eye(5) - partial_solution.toarray()
     np.testing.assert_allclose(
@@ -53,7 +53,7 @@ def test_derivative_solver_handles_mutual_dependencies():
 @pytest.mark.parametrize("dtype", [np.float32, np.float64], ids=["float32_input", "float64_input"])
 def test_derivative_solver_computes_in_float32(dtype):
     partial_solution = _causal_system_matrix().astype(dtype)
-    derivative_solver = derivator.DerivativeSolver(4, partial_solution)
+    derivative_solver = derivator.DerivativeSolver(partial_solution)
     rhs = np.ones(4, dtype=np.float64)
     assert derivative_solver.sparse_system_matrix.dtype == np.float32
     assert derivative_solver.sparse_permutation_matrix.dtype == np.float32
@@ -64,7 +64,7 @@ def test_derivative_solver_computes_in_float32(dtype):
 # --------------------------------------------------------------------------------------------------
 @pytest.mark.parametrize("method_name", ["solve_backward", "solve_forward"])
 def test_derivative_solver_rejects_right_hand_side_of_wrong_size(method_name):
-    derivative_solver = derivator.DerivativeSolver(4, _causal_system_matrix())
+    derivative_solver = derivator.DerivativeSolver(_causal_system_matrix())
     with pytest.raises(ValueError):  # noqa: PT011 (the message is NumPy's, not ours)
         getattr(derivative_solver, method_name)(np.ones(3))
 
@@ -98,6 +98,12 @@ def test_partial_derivator_takes_configuration_from_solver(mesh_small):
 @pytest.mark.parametrize("method_name", ["solve_backward", "solve_forward"])
 @pytest.mark.parametrize("shape", [(0,), (3,), (5,)])
 def test_derivative_solver_rejects_right_hand_side_of_wrong_shape(method_name, shape):
-    derivative_solver = derivator.DerivativeSolver(4, _causal_system_matrix())
+    derivative_solver = derivator.DerivativeSolver(_causal_system_matrix())
     with pytest.raises(ValueError, match=r"Right-hand side must have shape \(4,\)"):
         getattr(derivative_solver, method_name)(np.ones(shape))
+
+
+# --------------------------------------------------------------------------------------------------
+def test_derivative_solver_rejects_non_square_matrix():
+    with pytest.raises(ValueError, match=r"square matrix.*\(4, 3\)"):
+        derivator.DerivativeSolver(sp.coo_array(np.ones((4, 3))))

@@ -175,7 +175,7 @@ $\mathbf{G}_u$ in SciPy sparse format. We convert the [`EikonaxSparseMatrix`][ei
 using the [`convert_to_scipy_sparse`][eikonax.linalg.convert_to_scipy_sparse] utility function,
 ```py
 output_partial_solution_scipy = linalg.convert_to_scipy_sparse(output_partial_solution)
-derivative_solver = derivator.DerivativeSolver(solution.values.size, output_partial_solution_scipy)
+derivative_solver = derivator.DerivativeSolver(output_partial_solution_scipy)
 ```
 
 !!! note "Precision"

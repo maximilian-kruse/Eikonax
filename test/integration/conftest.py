@@ -250,7 +250,7 @@ def _derivative_setup(case_name: str, parameter_seed: int = 0) -> DerivativeSetu
     )
     output_partial_solution = linalg.convert_to_scipy_sparse(output_partial_solution)
     output_partial_parameter = linalg.convert_to_scipy_sparse(output_partial_parameter)
-    derivative_solver = derivator.DerivativeSolver(solution.values.size, output_partial_solution)
+    derivative_solver = derivator.DerivativeSolver(output_partial_solution)
 
     return DerivativeSetup(
         case=case,
