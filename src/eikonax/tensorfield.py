@@ -158,8 +158,8 @@ class LinearScalarMap(AbstractVectorToSimplicesMap):
             tuple[jax.Array, jax.Array]: Jacobian matrix values and corresponding global parameter
                 indices. Both arrays have shape (1, 1) and (1,) respectively.
         """
-        derivative_vals = jnp.identity(1, dtype=jnp.float32)
-        global_parameter_inds = jnp.array((simplex_ind,), dtype=jnp.int32)
+        derivative_vals = jnp.identity(1)
+        global_parameter_inds = jnp.array((simplex_ind,))
         return derivative_vals, global_parameter_inds
 
 
@@ -267,7 +267,7 @@ class LinearScalarSimplexTensor(AbstractSimplexTensor):
         Returns:
             jax.Array: Tensor for the simplex with shape (dim, dim).
         """
-        tensor = parameters * jnp.identity(self.dimension, dtype=jnp.float32)
+        tensor = parameters * jnp.identity(self.dimension)
         return tensor
 
     # ----------------------------------------------------------------------------------------------
@@ -286,7 +286,7 @@ class LinearScalarSimplexTensor(AbstractSimplexTensor):
             jax.Array: Jacobian tensor for the simplex under consideration with shape
                 (dim, dim, 1).
         """
-        derivative = jnp.expand_dims(jnp.identity(self.dimension, dtype=jnp.float32), axis=-1)
+        derivative = jnp.expand_dims(jnp.identity(self.dimension), axis=-1)
         return derivative
 
 
@@ -320,7 +320,7 @@ class InvLinearScalarSimplexTensor(AbstractSimplexTensor):
         Returns:
             jax.Array: Tensor for the simplex with shape (dim, dim).
         """
-        tensor = 1 / parameters * jnp.identity(self.dimension, dtype=jnp.float32)
+        tensor = 1 / parameters * jnp.identity(self.dimension)
         return tensor
 
     # ----------------------------------------------------------------------------------------------
@@ -340,9 +340,7 @@ class InvLinearScalarSimplexTensor(AbstractSimplexTensor):
                 (dim, dim, 1).
         """
         derivative = (
-            -1
-            / jnp.square(parameters)
-            * jnp.expand_dims(jnp.identity(self.dimension, dtype=jnp.float32), axis=-1)
+            -1 / jnp.square(parameters) * jnp.expand_dims(jnp.identity(self.dimension), axis=-1)
         )
         return derivative
 
@@ -390,7 +388,7 @@ class TensorField(eqx.Module):
             simplex_tensor (AbstractSimplexTensor): Tensor field assembly for a given simplex.
         """
         self._num_simplices = num_simplices
-        self._simplex_inds = jnp.arange(num_simplices, dtype=jnp.int32)
+        self._simplex_inds = jnp.arange(num_simplices)
         self._vector_to_simplices_map = vector_to_simplices_map
         self._simplex_tensor = simplex_tensor
 

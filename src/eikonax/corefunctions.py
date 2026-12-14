@@ -424,7 +424,7 @@ def gather_incidence_data(
             the solution values at the two other vertices of the triangle, the tensor of the
             triangle, and the three edge vectors of the triangle
     """
-    solution_values = solution_vector[adjacency_data[:, 1:3]].astype(jnp.float32)
+    solution_values = solution_vector[adjacency_data[:, 1:3]]
     parameter_tensors = tensor_field[adjacency_data[:, 3]]
     edges = jax.vmap(compute_edges, in_axes=(0, 0, 0, None))(
         adjacency_data[:, 0], adjacency_data[:, 1], adjacency_data[:, 2], vertices
