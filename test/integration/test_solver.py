@@ -1,0 +1,226 @@
+import dataclasses
+
+import numpy as np
+import pytest
+
+from eikonax import logging, preprocessing, solver
+
+
+# --------------------------------------------------------------------------------------------------
+@pytest.mark.parametrize("loop_type", ["jitted_while", "nonjitted_while", "jitted_for"])
+@pytest.mark.parametrize("use_soft_update", [True, False], ids=["soft_update", "hard_update"])
+def test_solver_run_reproduces_known_solution(
+    mesh_small, solution_small_unit_tensor, loop_type, use_soft_update
+):
+    vertices, simplices, _ = mesh_small
+    mesh_data = preprocessing.MeshData(vertices=vertices, simplices=simplices)
+    solver_data = solver.SolverData(
+        loop_type=loop_type,
+        max_value=1000,
+        use_soft_update=use_soft_update,
+        softminmax_order=100 if use_soft_update else None,
+        softminmax_cutoff=1 if use_soft_update else None,
+        max_num_iterations=100,
+        tolerance=1e-8,
+        log_interval=1,
+    )
+    logger = logging.Logger(logging.LoggerSettings(log_to_console=False, logfile_path=None))
+    initial_sites = preprocessing.InitialSites(inds=(0,), values=(0,))
+    eikonax_solver = solver.Solver(mesh_data, solver_data, initial_sites, logger)
+    tensor_field = np.repeat(np.identity(2)[np.newaxis], simplices.shape[0], axis=0)
+    solution = eikonax_solver.run(tensor_field)
+    np.testing.assert_allclose(solution.values, solution_small_unit_tensor, rtol=1e-5, atol=1e-6)
+
+
+# ==================================================================================================
+# The following tests use exact invariances of the discrete update: it only depends on the edge
+# vectors e through the inner products e^T M e.
+def _mesh_setup_10x10(use_soft_update: bool) -> tuple:
+    vertices, simplices = preprocessing.create_test_mesh((0, 1), (0, 1), 10, 10)
+    solver_data = solver.SolverData(
+        loop_type="jitted_while",
+        max_value=1000,
+        use_soft_update=use_soft_update,
+        softminmax_order=20 if use_soft_update else None,
+        softminmax_cutoff=1 if use_soft_update else None,
+        max_num_iterations=1000,
+        tolerance=1e-8,
+        log_interval=1,
+    )
+    initial_sites = preprocessing.InitialSites(inds=(0,), values=(0,))
+    return vertices, simplices, solver_data, initial_sites
+
+
+@pytest.fixture(params=[True, False], ids=["soft_update", "hard_update"])
+def mesh_setup_10x10(request):
+    """Soft and hard update, for tests where the update code path matters."""
+    return _mesh_setup_10x10(request.param)
+
+
+@pytest.fixture
+def hard_mesh_setup_10x10():
+    """Hard update only, for tests of the solver's reporting, which do not depend on the update."""
+    return _mesh_setup_10x10(use_soft_update=False)
+
+
+def _solve(
+    vertices: np.ndarray,
+    simplices: np.ndarray,
+    solver_data: solver.SolverData,
+    initial_sites: preprocessing.InitialSites,
+    tensor: np.ndarray,
+) -> np.ndarray:
+    mesh_data = preprocessing.MeshData(vertices=vertices, simplices=simplices)
+    tensor_field = np.broadcast_to(tensor, (simplices.shape[0], *tensor.shape))
+    return np.asarray(solver.Solver(mesh_data, solver_data, initial_sites).run(tensor_field).values)
+
+
+# --------------------------------------------------------------------------------------------------
+def test_solver_constant_anisotropic_tensor_equals_identity_on_transformed_mesh(mesh_setup_10x10):
+    vertices, simplices, solver_data, initial_sites = mesh_setup_10x10
+    metric = np.array([[2.0, 0.6], [0.6, 1.0]])
+    eigenvalues, eigenvectors = np.linalg.eigh(metric)
+    metric_sqrt = eigenvectors @ np.diag(np.sqrt(eigenvalues)) @ eigenvectors.T
+    solution = _solve(vertices, simplices, solver_data, initial_sites, metric)
+    transformed_solution = _solve(
+        vertices @ metric_sqrt, simplices, solver_data, initial_sites, np.identity(2)
+    )
+    assert solution.max() > 1.0  # the metric actually changes the solution
+    np.testing.assert_allclose(solution, transformed_solution, rtol=1e-4, atol=1e-5)
+
+
+# --------------------------------------------------------------------------------------------------
+def test_solver_on_isometrically_embedded_surface_equals_planar_solution(mesh_setup_10x10):
+    vertices, simplices, solver_data, initial_sites = mesh_setup_10x10
+    rng = np.random.default_rng(seed=0)
+    rotation, _ = np.linalg.qr(rng.standard_normal((3, 2)))  # orthonormal frame of a tilted plane
+    embedded_vertices = vertices @ rotation.T + np.array([0.3, -1.0, 2.0])
+    planar_solution = _solve(vertices, simplices, solver_data, initial_sites, np.identity(2))
+    embedded_solution = _solve(
+        embedded_vertices, simplices, solver_data, initial_sites, np.identity(3)
+    )
+    np.testing.assert_allclose(embedded_solution, planar_solution, rtol=1e-4, atol=1e-5)
+
+
+# --------------------------------------------------------------------------------------------------
+def test_solver_with_multiple_initial_sites(hard_mesh_setup_10x10):
+    vertices, simplices, solver_data, _ = hard_mesh_setup_10x10
+    sites = [((0,), (0.0,)), ((99,), (0.3,))]
+    single_solutions = [
+        _solve(vertices, simplices, solver_data, preprocessing.InitialSites(*site), np.identity(2))
+        for site in sites
+    ]
+    multi_solution = _solve(
+        vertices,
+        simplices,
+        solver_data,
+        preprocessing.InitialSites(inds=(0, 99), values=(0.0, 0.3)),
+        np.identity(2),
+    )
+    np.testing.assert_allclose(multi_solution[[0, 99]], [0.0, 0.3], atol=1e-6)
+    # The update operator is monotone, more sources can only decrease the solution
+    for single_solution in single_solutions:
+        assert np.all(multi_solution <= single_solution + 1e-5)
+    assert np.any(multi_solution < single_solutions[0] - 1e-3)  # and the second site matters
+
+
+# ==================================================================================================
+def _run_solution(mesh_setup: tuple, **solver_overrides: object) -> solver.Solution:
+    vertices, simplices, solver_data, initial_sites = mesh_setup
+    solver_data = dataclasses.replace(solver_data, **solver_overrides)
+    mesh_data = preprocessing.MeshData(vertices=vertices, simplices=simplices)
+    logger = logging.Logger(logging.LoggerSettings(log_to_console=False, logfile_path=None))
+    tensor_field = np.broadcast_to(np.identity(2), (simplices.shape[0], 2, 2))
+    return solver.Solver(mesh_data, solver_data, initial_sites, logger).run(tensor_field)
+
+
+# --------------------------------------------------------------------------------------------------
+@pytest.mark.parametrize("loop_type", ["jitted_while", "nonjitted_while"])
+def test_while_loops_report_convergence(hard_mesh_setup_10x10, loop_type):
+    tolerance, max_num_iterations = 1e-6, 1000
+    solution = _run_solution(
+        hard_mesh_setup_10x10,
+        loop_type=loop_type,
+        tolerance=tolerance,
+        max_num_iterations=max_num_iterations,
+    )
+    tolerance_history = np.atleast_1d(solution.tolerance)
+    assert 0 < solution.num_iterations < max_num_iterations
+    assert tolerance_history[-1] <= tolerance
+    if loop_type == "nonjitted_while":
+        assert tolerance_history.shape == (solution.num_iterations,)
+
+
+# --------------------------------------------------------------------------------------------------
+def test_jitted_for_loop_runs_all_iterations(hard_mesh_setup_10x10):
+    solution = _run_solution(hard_mesh_setup_10x10, loop_type="jitted_for", max_num_iterations=40)
+    assert solution.num_iterations == 40
+    assert solution.tolerance <= 1e-6  # converged long before, further iterations change nothing
+
+
+# --------------------------------------------------------------------------------------------------
+@pytest.mark.parametrize("loop_type", ["jitted_while", "nonjitted_while", "jitted_for"])
+def test_solver_without_convergence_returns_partial_solution_silently(
+    hard_mesh_setup_10x10, loop_type
+):
+    """Hitting `max_num_iterations` raises no error, the tolerance is the only indication."""
+    tolerance = 1e-6
+    solution = _run_solution(
+        hard_mesh_setup_10x10, loop_type=loop_type, tolerance=tolerance, max_num_iterations=2
+    )
+    assert solution.num_iterations == 2
+    assert np.atleast_1d(solution.tolerance)[-1] > tolerance
+    assert np.asarray(solution.values).max() == 1000  # vertices not reached keep `max_value`
+
+
+# --------------------------------------------------------------------------------------------------
+@pytest.mark.parametrize("num_points", [12, 100])
+def test_solution_for_unit_tensor_is_bracketed_by_known_distances(num_points):
+    """For a unit tensor and a corner source, the exact distance is a lower, |x|+|y| an upper bound.
+
+    Edge updates give the upper bound, convexity of the distance function and the triangle
+    inequality give the lower bound. Along the axes the solution is exact.
+    """
+    vertices, simplices = preprocessing.create_test_mesh((0, 1), (0, 1), num_points, num_points)
+    solver_data = solver.SolverData(
+        loop_type="jitted_while",
+        max_value=1000,
+        use_soft_update=False,
+        softminmax_order=None,
+        softminmax_cutoff=None,
+        max_num_iterations=2000,
+        tolerance=1e-8,
+    )
+    initial_sites = preprocessing.InitialSites(inds=(0,), values=(0,))
+    solution = _solve(vertices, simplices, solver_data, initial_sites, np.identity(2))
+    euclidean = np.linalg.norm(vertices, axis=1)
+    manhattan = np.abs(vertices).sum(axis=1)
+    assert np.all(solution >= euclidean - 1e-5)
+    assert np.all(solution <= manhattan + 1e-5)
+    spacing = 1 / (num_points - 1)
+    # the scheme is not exact off the grid lines, observed maximum gap is 0.5 to 0.75 * spacing
+    assert np.any(solution > euclidean + 0.2 * spacing)
+    for axis in (0, 1):
+        on_axis = np.isclose(vertices[:, 1 - axis], 0.0)
+        np.testing.assert_allclose(solution[on_axis], vertices[on_axis, axis], atol=1e-5)
+
+
+# --------------------------------------------------------------------------------------------------
+def test_loop_types_agree_for_random_anisotropic_tensor_field(mesh_setup_10x10):
+    vertices, simplices, solver_data, initial_sites = mesh_setup_10x10
+    rng = np.random.default_rng(seed=0)
+    factors = rng.uniform(-0.5, 0.5, (simplices.shape[0], 2, 2))
+    tensor_field = np.identity(2) + 0.5 * np.einsum("sij,skj->sik", factors, factors)  # SPD
+    mesh_data = preprocessing.MeshData(vertices=vertices, simplices=simplices)
+    logger = logging.Logger(logging.LoggerSettings(log_to_console=False, logfile_path=None))
+
+    solutions = {}
+    for loop_type in ("jitted_while", "nonjitted_while", "jitted_for"):
+        loop_solver_data = dataclasses.replace(solver_data, loop_type=loop_type)
+        eikonax_solver = solver.Solver(mesh_data, loop_solver_data, initial_sites, logger)
+        solutions[loop_type] = np.asarray(eikonax_solver.run(tensor_field).values)
+
+    uniform_solution = _solve(vertices, simplices, solver_data, initial_sites, np.identity(2))
+    assert np.abs(solutions["jitted_while"] - uniform_solution).max() > 1e-2  # tensors matter
+    for loop_type in ("nonjitted_while", "jitted_for"):
+        np.testing.assert_allclose(solutions[loop_type], solutions["jitted_while"], rtol=1e-5)

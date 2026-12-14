@@ -812,7 +812,7 @@ class DerivativeSolver:
             num_points (int): Number of points (vertices) in the system; used to build
                 the identity matrix and shape the final system matrix.
         """
-        sparse_partial_update_solution = sparse_partial_update_solution.tocsc()
+        sparse_partial_update_solution = sparse_partial_update_solution.tocsc().astype(np.float32)
         sparse_identity_matrix = sp.identity(num_points, dtype=np.float32, format="csc")
         sparse_system_matrix = sparse_identity_matrix - sparse_partial_update_solution
         sparse_system_matrix = (

@@ -358,8 +358,8 @@ def compute_vertex_update_candidates(
     adjacency_data: jtInt[jax.Array, "max_num_adjacent_simplices 4"],
     vertices: jtFloat[jax.Array, "num_vertices dim"],
     use_soft_update: bool,
-    softminmax_order: int,
-    softminmax_cutoff: Real,
+    softminmax_order: int | None,
+    softminmax_cutoff: Real | None,
 ) -> jtFloat[jax.Array, "max_num_adjacent_simplices 4"]:
     """Compute all update candidates for a given vertex.
 

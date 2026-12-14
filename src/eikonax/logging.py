@@ -90,7 +90,7 @@ class Logger:
             if logger_settings.logfile_path is not None:
                 logger_settings.logfile_path.parent.mkdir(parents=True, exist_ok=True)
                 file_handler = logging.FileHandler(
-                    self._logfile_path,
+                    logger_settings.logfile_path,
                     mode="w",
                 )
                 file_handler.setFormatter(formatter)

@@ -54,3 +54,23 @@ def mesh_and_adjacency_data_small(mesh_small):
     )
 
     return mesh_small, adjacency_data
+
+
+# --------------------------------------------------------------------------------------------------
+@pytest.fixture(scope="module")
+def solution_small_unit_tensor():
+    """Eikonal solution on `mesh_small` for a unit tensor field and a source at vertex 0.
+
+    The values follow from the Godunov update on the 0.5-spaced grid (edge: 0.5, diagonal:
+    0.5 * sqrt(2)); vertex 4 is the exact minimizer over the update from vertices 1 and 3.
+    """
+    edge, diagonal = 0.5, 0.5 * np.sqrt(2)
+    vertex_4 = edge + diagonal / 2
+    return np.array(
+        [
+            0.0, edge, 2 * edge,
+            edge, vertex_4, edge + diagonal,
+            2 * edge, edge + diagonal, vertex_4 + diagonal,
+        ],
+        dtype=np.float32,
+    )  # fmt: skip

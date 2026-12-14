@@ -1,3 +1,7 @@
+import functools
+from typing import TYPE_CHECKING, NamedTuple
+
+import jax
 import jax.numpy as jnp
 import numpy as np
 import pytest
@@ -5,9 +9,12 @@ from scipy.spatial import Delaunay
 
 from eikonax import derivator, linalg, preprocessing, solver, tensorfield
 
+if TYPE_CHECKING:
+    import scipy.sparse as sp
+
 
 # ================================= Setup for Tensor Field Check ===================================
-@pytest.fixture(scope="function")
+@pytest.fixture
 def small_tensorfield_setup_linear_scalar_map_linear_scalar_simplex_tensor():
     dimension = 2
     num_simplices = 3
@@ -29,95 +36,12 @@ def small_tensorfield_setup_linear_scalar_map_linear_scalar_simplex_tensor():
         expected_field_derivative,
     )
 
-    return data, tensorfield.LinearScalarMap, tensorfield.InvLinearScalarSimplexTensor
-
-
-# ================================ Setup for Forward Solver Runs ===================================
-@pytest.fixture(scope="module", params=[True, False], ids=["soft_update", "no_soft_update"])
-def eikonax_solver_data(request):
-    solver_data = {
-        "tolerance": 1e-8,
-        "max_num_iterations": 1000,
-        "loop_type": "jitted_while",
-        "max_value": 1000,
-        "use_soft_update": request.param,
-        "softminmax_order": 20,
-        "softminmax_cutoff": 1,
-        "log_interval": 1,
-    }
-    return solver_data
-
-
-# --------------------------------------------------------------------------------------------------
-@pytest.fixture(scope="module", params=[10, 100], ids=["small_mesh", "large_mesh"])
-def meshes_for_2d_forward_evaluation(request):
-    mesh_bounds_x = (0, 1)
-    mesh_bounds_y = (0, 1)
-    num_points_x = request.param
-    num_points_y = request.param
-
-    mesh_points_x = np.linspace(*mesh_bounds_x, num_points_x)
-    mesh_points_y = np.linspace(*mesh_bounds_y, num_points_y)
-    mesh_points = np.column_stack(
-        (np.repeat(mesh_points_x, num_points_x), np.tile(mesh_points_y, num_points_y))
-    )
-    triangulation = Delaunay(mesh_points)
-    vertices = triangulation.points
-    simplices = triangulation.simplices
-
-    return vertices, simplices
-
-
-# --------------------------------------------------------------------------------------------------
-@pytest.fixture(scope="module")
-def configurations_for_2d_forward_evaluation(meshes_for_2d_forward_evaluation, eikonax_solver_data):
-    vertices, simplices = meshes_for_2d_forward_evaluation
-    initial_sites = preprocessing.InitialSites(inds=(0,), values=(0,))
-    mesh_data = preprocessing.MeshData(vertices=vertices, simplices=simplices)
-    solver_data = solver.SolverData(**eikonax_solver_data)
-    return simplices, vertices, mesh_data, solver_data, initial_sites
-
-
-# --------------------------------------------------------------------------------------------------
-@pytest.fixture(scope="module")
-def configurations_and_tensorfields_2d_uniform(configurations_for_2d_forward_evaluation):
-    simplices, *_ = configurations_for_2d_forward_evaluation
-    tensor_field = np.repeat(np.identity(2)[np.newaxis, :, :], simplices.shape[0], axis=0)
-    return configurations_for_2d_forward_evaluation, tensor_field
-
-
-# --------------------------------------------------------------------------------------------------
-@pytest.fixture(scope="module")
-def configurations_and_tensorfields_2d_random(configurations_for_2d_forward_evaluation):
-    simplices, *_ = configurations_for_2d_forward_evaluation
-    num_simplices = simplices.shape[0]
-    rng = np.random.default_rng(seed=0)
-    inv_speed_values = rng.uniform(0.5, 1.5, num_simplices)
-    tensor_field = np.repeat(np.identity(2)[np.newaxis, :, :], simplices.shape[0], axis=0)
-    tensor_field = np.einsum("i,ijk->ijk", inv_speed_values, tensor_field)
-    return configurations_for_2d_forward_evaluation, tensor_field
-
-
-# --------------------------------------------------------------------------------------------------
-@pytest.fixture(scope="module")
-def configurations_and_tensorfields_2d_function(configurations_for_2d_forward_evaluation):
-    simplices, vertices, *_ = configurations_for_2d_forward_evaluation
-    simplex_centers = np.mean(vertices[simplices], axis=1)
-    inv_speed_values = 1 / (
-        1
-        + 10
-        * np.exp(-50 * np.linalg.norm(simplex_centers - np.array([[0.65, 0.65]]), axis=-1) ** 2)
-    )
-    tensor_field = np.repeat(np.identity(2)[np.newaxis, :, :], simplices.shape[0], axis=0)
-    tensor_field = np.einsum("i,ijk->ijk", inv_speed_values, tensor_field)
-    return configurations_for_2d_forward_evaluation, tensor_field
+    return data
 
 
 # ============================== Setup for Parametric Derivatives ==================================
 @pytest.fixture(scope="module")
-def setup_analytical_partial_derivative_tests(
-    mesh_small,
-):
+def setup_analytical_partial_derivative_tests(mesh_small, solution_small_unit_tensor):
     vertices, simplices, _ = mesh_small
     tensor_dim = 2
     parameter_vector = np.ones(simplices.shape[0], dtype=np.float32)
@@ -137,9 +61,7 @@ def setup_analytical_partial_derivative_tests(
         derivator_data,
     )
 
-    fwd_solution = jnp.array(
-        (0.0, 0.5, 1.0, 0.5, 0.8535534, 1.2071068, 1.0, 1.2071068, 1.5606602), dtype=jnp.float32
-    )
+    fwd_solution = jnp.array(solution_small_unit_tensor)
     expected_sparse_partial_solution = np.array(
         [
             [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0],
@@ -178,33 +100,150 @@ def setup_analytical_partial_derivative_tests(
 
 
 # --------------------------------------------------------------------------------------------------
-@pytest.fixture(scope="module")
-def setup_derivative_solve_checks(mesh_small):
+class TwoParameterMap(tensorfield.AbstractVectorToSimplicesMap):
+    """Every simplex s takes two parameters, m[2s] and m[2s+1], from the global vector."""
+
+    def map(self, simplex_ind: jax.Array, parameters: jax.Array) -> jax.Array:
+        """Parameters 2s and 2s+1."""
+        return jax.lax.dynamic_slice(parameters, (2 * simplex_ind,), (2,))
+
+    def derivative(self, simplex_ind: jax.Array, _parameters: jax.Array) -> tuple:
+        """Identity Jacobian, columns 2s and 2s+1."""
+        return jnp.identity(2), 2 * simplex_ind + jnp.arange(2, dtype=jnp.int32)
+
+
+class AnisotropicSimplexTensor(tensorfield.AbstractSimplexTensor):
+    """Tensor p0 * I + p1 * e e^T, anisotropic along the first axis, linear in both parameters."""
+
+    def assemble(self, _simplex_ind: jax.Array, parameters: jax.Array) -> jax.Array:
+        """Tensor p0 * I + p1 * e e^T."""
+        return parameters[0] * jnp.identity(self.dimension) + parameters[1] * self._outer()
+
+    def derivative(self, _simplex_ind: jax.Array, _parameters: jax.Array) -> jax.Array:
+        """Derivatives w.r.t. p0 and p1, stacked along the last axis."""
+        return jnp.stack((jnp.identity(self.dimension), self._outer()), axis=-1)
+
+    def _outer(self) -> jax.Array:
+        axis = jnp.zeros(self.dimension).at[0].set(1.0)
+        return jnp.outer(axis, axis)
+
+
+class DerivativeCase(NamedTuple):
+    """Configuration of one forward solve plus derivative computation."""
+
+    mesh_kind: str  # "regular", "jittered" or "surface"
+    use_soft_update: bool
+    tensor_kind: str  # "inverse_scalar", "scalar" or "two_parameters"
+    initial_sites: tuple[tuple[int, ...], tuple[float, ...]]
+    num_points_per_axis: int = 5
+    parameter_bounds: tuple[float, float] = (0.5, 1.5)
+
+
+DERIVATIVE_CASES = {
+    "regular-soft": DerivativeCase("regular", True, "inverse_scalar", ((0,), (0.0,))),
+    "regular-hard": DerivativeCase("regular", False, "inverse_scalar", ((0,), (0.0,))),
+    "regular-soft-scalar_tensor": DerivativeCase("regular", True, "scalar", ((0,), (0.0,))),
+    "jittered-soft-two_sites": DerivativeCase(
+        "jittered", True, "inverse_scalar", ((0, 12), (0.0, 0.3))
+    ),
+    "jittered-hard-two_sites": DerivativeCase(
+        "jittered", False, "inverse_scalar", ((0, 12), (0.0, 0.3))
+    ),
+    "surface-soft": DerivativeCase("surface", True, "inverse_scalar", ((0,), (0.0,))),
+    "regular-soft-two_parameters": DerivativeCase(
+        "regular", True, "two_parameters", ((0,), (0.0,))
+    ),
+    "jittered-hard-two_parameters": DerivativeCase(
+        "jittered", False, "two_parameters", ((0, 12), (0.0, 0.3))
+    ),
+    "jittered-large-high_contrast": DerivativeCase(
+        "jittered", True, "inverse_scalar", ((0, 27), (0.0, 0.2)), 8, (0.2, 3.0)
+    ),
+}
+
+
+class DerivativeSetup(NamedTuple):
+    """Forward solve and derivative pipeline for a small mesh with a random parameter vector."""
+
+    case: DerivativeCase
+    parameter_vector: jnp.ndarray
+    solution_vector: jnp.ndarray
+    tensor_field: tensorfield.TensorField
+    eikonal_solver: solver.Solver
+    derivative_solver: derivator.DerivativeSolver
+    partial_derivative_solution: "sp.coo_array"
+    partial_derivative_parameter: "sp.coo_array"
+
+
+# --------------------------------------------------------------------------------------------------
+def _jittered_mesh(
+    num_points: int = 5, jitter: float = 0.12, seed: int = 0
+) -> tuple[np.ndarray, np.ndarray]:
+    """Jittered grid whose obtuse triangles make some updates depend on larger solution values."""
+    rng = np.random.default_rng(seed)
+    axis = np.linspace(0, 1, num_points)
+    grid = np.stack(np.meshgrid(axis, axis, indexing="ij"), axis=-1).reshape(-1, 2)
+    points = grid + rng.uniform(-jitter, jitter, grid.shape)
+    points[0] = (0.0, 0.0)  # keep the initial site at the corner
+    triangulation = Delaunay(points)
+    return triangulation.points.astype(np.float32), triangulation.simplices.astype(np.int32)
+
+
+# --------------------------------------------------------------------------------------------------
+def _surface_mesh(num_points: int = 5) -> tuple[np.ndarray, np.ndarray]:
+    """Triangulated surface embedded in 3D: a smooth bump over a regular grid."""
+    vertices_2d, simplices = preprocessing.create_test_mesh((0, 1), (0, 1), num_points, num_points)
+    height = 0.3 * np.sin(np.pi * vertices_2d[:, 0]) * np.cos(np.pi * vertices_2d[:, 1])
+    vertices = np.column_stack((vertices_2d, height)).astype(np.float32)
+    return vertices, simplices.astype(np.int32)
+
+
+# --------------------------------------------------------------------------------------------------
+@functools.cache
+def _derivative_setup(case_name: str, parameter_seed: int = 0) -> DerivativeSetup:
+    case = DERIVATIVE_CASES[case_name]
+    if case.mesh_kind == "regular":
+        vertices, simplices = preprocessing.create_test_mesh((0, 1), (0, 1), 3, 3)
+    elif case.mesh_kind == "jittered":
+        vertices, simplices = _jittered_mesh(case.num_points_per_axis)
+    else:
+        vertices, simplices = _surface_mesh(case.num_points_per_axis)
+    softminmax = {"softminmax_order": 100, "softminmax_cutoff": 1} if case.use_soft_update else {}
     solver_data = solver.SolverData(
         tolerance=1e-8,
         max_num_iterations=1000,
         loop_type="jitted_while",
         max_value=1000,
-        use_soft_update=True,
-        softminmax_order=100,
-        softminmax_cutoff=1,
+        use_soft_update=case.use_soft_update,
+        softminmax_order=softminmax.get("softminmax_order"),
+        softminmax_cutoff=softminmax.get("softminmax_cutoff"),
         log_interval=1,
     )
     derivator_data = derivator.PartialDerivatorData(
-        use_soft_update=True,
-        softminmax_order=100,
-        softminmax_cutoff=1,
+        use_soft_update=case.use_soft_update, softminmax_order=100, softminmax_cutoff=1
     )
-    vertices, simplices, _ = mesh_small
     mesh_data = preprocessing.MeshData(vertices=vertices, simplices=simplices)
-    initial_sites = preprocessing.InitialSites(inds=(0,), values=(0,))
-    rng = np.random.default_rng(seed=0)
-    parameter_vector = rng.uniform(0.5, 1.5, simplices.shape[0])
-    parameter_vector = jnp.array(parameter_vector)
-    tensor_on_simplex = tensorfield.InvLinearScalarSimplexTensor(vertices.shape[1])
-    tensor_field_mapping = tensorfield.LinearScalarMap()
+    initial_sites = preprocessing.InitialSites(*case.initial_sites)
+    dimension = vertices.shape[1]
+    vector_to_simplices_map, simplex_tensor, num_parameters_per_simplex = {
+        "inverse_scalar": (
+            tensorfield.LinearScalarMap(),
+            tensorfield.InvLinearScalarSimplexTensor(dimension),
+            1,
+        ),
+        "scalar": (
+            tensorfield.LinearScalarMap(),
+            tensorfield.LinearScalarSimplexTensor(dimension),
+            1,
+        ),
+        "two_parameters": (TwoParameterMap(), AnisotropicSimplexTensor(dimension), 2),
+    }[case.tensor_kind]
+    rng = np.random.default_rng(seed=parameter_seed)
+    parameter_vector = jnp.array(
+        rng.uniform(*case.parameter_bounds, num_parameters_per_simplex * simplices.shape[0])
+    )
     tensor_field = tensorfield.TensorField(
-        simplices.shape[0], tensor_field_mapping, tensor_on_simplex
+        simplices.shape[0], vector_to_simplices_map, simplex_tensor
     )
     parameter_field = tensor_field.assemble_field(parameter_vector)
     eikonal_solver = solver.Solver(mesh_data, solver_data, initial_sites)
@@ -221,11 +260,50 @@ def setup_derivative_solve_checks(mesh_small):
     output_partial_parameter = linalg.convert_to_scipy_sparse(output_partial_parameter)
     derivative_solver = derivator.DerivativeSolver(solution.values.size, output_partial_solution)
 
-    return (
-        parameter_vector,
-        solution.values,
-        tensor_field,
-        eikonal_solver,
-        derivative_solver,
-        output_partial_parameter,
+    return DerivativeSetup(
+        case=case,
+        parameter_vector=parameter_vector,
+        solution_vector=solution.values,
+        tensor_field=tensor_field,
+        eikonal_solver=eikonal_solver,
+        derivative_solver=derivative_solver,
+        partial_derivative_solution=output_partial_solution,
+        partial_derivative_parameter=output_partial_parameter,
     )
+
+
+# --------------------------------------------------------------------------------------------------
+@pytest.fixture(scope="module", params=list(DERIVATIVE_CASES))
+def derivative_setup(request) -> DerivativeSetup:
+    return _derivative_setup(request.param)
+
+
+# --------------------------------------------------------------------------------------------------
+REPRESENTATIVE_DERIVATIVE_CASES = (
+    "regular-soft",
+    "jittered-hard-two_parameters",
+    "jittered-large-high_contrast",
+)
+
+
+@pytest.fixture(scope="module", params=REPRESENTATIVE_DERIVATIVE_CASES)
+def representative_derivative_setup(request) -> DerivativeSetup:
+    """For properties of the matrices, that do not depend on update type or tensor parametrization.
+
+    A regular mesh, a jittered mesh with mutually dependent vertices (hard update, two parameters
+    per simplex, two sources), and the largest mesh with high-contrast parameters.
+    """
+    return _derivative_setup(request.param)
+
+
+# --------------------------------------------------------------------------------------------------
+@pytest.fixture(scope="module")
+def derivative_setup_jittered() -> DerivativeSetup:
+    return _derivative_setup("jittered-soft-two_sites")
+
+
+# --------------------------------------------------------------------------------------------------
+@pytest.fixture(scope="module")
+def derivative_setup_factory():
+    """Build (and cache) the setup for a case name and a seed of the random parameter vector."""
+    return _derivative_setup

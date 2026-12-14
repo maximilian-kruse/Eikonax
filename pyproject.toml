@@ -32,7 +32,6 @@ dependencies = [
 
 [dependency-groups]
 test = [
-  "fim-python>=1.2",
   "pytest>=8.4",
   "pytest-cov>=6.2",
   "pytest-xdist>=3.8",
@@ -48,8 +47,7 @@ dev = [
   "ruff>=0.12.10",
 ]
 examples = [
-    "fim-python>=1.2",
-    "jupyter>=1.1.1",
+      "jupyter>=1.1.1",
     "matplotlib>=3.10.5",
     "pandas>=2.3.2",
     "pyvista[colormaps,jupyter]>=0.46.3",
@@ -109,10 +107,4 @@ addopts = [
   "--import-mode=importlib",
   "--cov=eikonax",
   "--cov-config=.coveragerc",
-]
-markers = [
-  "unit: unit tests",
-  "integration: integration tests",
-  "compile: requires compilation",
-  "slow: tests with long runtime",
 ]

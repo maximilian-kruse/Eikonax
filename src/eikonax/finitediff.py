@@ -9,7 +9,6 @@ Functions:
     finite_diff_1_forward: Forward finite difference approximation of a first order derivative
     finite_diff_1_backward: Backward finite difference approximation of a first order derivative
     finite_diff_1_central: Central finite difference approximation of a first order derivative
-    finite_diff_2: Implement second order finite differences
     compute_fd_jacobian: Compute the Jacobian of the Eikonal equation w.r.t. to parameter with
         finite differences
 """
@@ -135,21 +134,6 @@ def finite_diff_1_central(
     return finite_diff
 
 
-# --------------------------------------------------------------------------------------------------
-def finite_diff_2(
-    func: Callable[[jtReal[npt.NDArray, "M"]], jtReal[npt.NDArray, "M"]],
-    eval_point: jtReal[npt.NDArray, "M"],
-    step_width: float,
-    index_1: int,
-    index_2: int,
-) -> None:
-    """Implement second order finite differences.
-
-    !!! failure "Not implemented yet"
-    """
-    raise NotImplementedError
-
-
 # ==================================================================================================
 def run_eikonax_with_tensorfield(
     parameter_vector: jtReal[npt.NDArray, "M"],
@@ -208,17 +192,3 @@ def compute_fd_jacobian(
         jacobian.append(jacobian_column)
     jacobian = np.vstack(jacobian)
     return jacobian.T
-
-
-# --------------------------------------------------------------------------------------------------
-def compute_fd_hessian(
-    func: Callable,
-    stencil: Callable,
-    eval_point: jtReal[npt.NDArray | jax.Array, "M"],
-    step_width: float,
-) -> None:
-    """Implement finite difference Hessian computation.
-
-    !!! failure "Not implemented yet"
-    """
-    raise NotImplementedError
