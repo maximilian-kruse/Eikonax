@@ -1,3 +1,4 @@
+import jax
 import jax.numpy as jnp
 import numpy as np
 import pytest
@@ -122,20 +123,23 @@ def test_optimal_update_parameters_imaginary_roots_are_infinite(simplex_geometry
 
 
 # --------------------------------------------------------------------------------------------------
-@pytest.mark.parametrize(
+_UPDATE_RULES = pytest.mark.parametrize(
     "update_rule",
     [corefunctions.HardUpdateRule(), corefunctions.SoftUpdateRule(order=20, cutoff=1)],
     ids=["hard", "soft"],
 )
+
+
+@_UPDATE_RULES
 @pytest.mark.parametrize("delta_u", [0.6, 100.0], ids=["real_roots", "imaginary_roots"])
 def test_update_parameters_jacobians_are_finite(simplex_geometry_and_tensor, update_rule, delta_u):
     """Jacobians must not contain NaN, even where the unused branch of a where is singular."""
     parameter_tensor, edges = simplex_geometry_and_tensor
     solution_values = jnp.array([0.0, delta_u], dtype=jnp.float32)
-    jacobian_solution = update_rule.update_parameters_jacobian_solution(
+    jacobian_solution = jax.jacobian(update_rule.update_parameters, argnums=0)(
         solution_values, parameter_tensor, edges
     )
-    jacobian_parameter = update_rule.update_parameters_jacobian_parameter(
+    jacobian_parameter = jax.jacobian(update_rule.update_parameters, argnums=1)(
         solution_values, parameter_tensor, edges
     )
     assert jacobian_solution.shape == (4, 2)
@@ -148,16 +152,28 @@ def test_update_parameters_jacobians_are_finite(simplex_geometry_and_tensor, upd
 
 
 # --------------------------------------------------------------------------------------------------
-@pytest.mark.parametrize(
-    "update_rule",
-    [corefunctions.HardUpdateRule(), corefunctions.SoftUpdateRule(order=20, cutoff=1)],
-    ids=["hard", "soft"],
-)
+@_UPDATE_RULES
+@pytest.mark.parametrize("delta_u", [0.6, 100.0], ids=["real_roots", "imaginary_roots"])
+def test_simplex_update_candidates_derivatives_are_finite(
+    simplex_geometry_and_tensor, update_rule, delta_u
+):
+    """Derivatives of the update candidates are used for the partial derivatives of the solver."""
+    parameter_tensor, edges = simplex_geometry_and_tensor
+    solution_values = jnp.array([0.0, delta_u], dtype=jnp.float32)
+    for argnum in (0, 1):
+        jacobian = jax.jacobian(corefunctions.compute_simplex_update_candidates, argnums=argnum)(
+            solution_values, parameter_tensor, edges, update_rule
+        )
+        assert np.isfinite(jacobian).all()
+
+
+# --------------------------------------------------------------------------------------------------
+@_UPDATE_RULES
 def test_update_parameters_jacobian_solution_matches_finite_differences(
     simplex_setup_and_update, update_rule
 ):
     solution_values, parameter_tensor, _, edges, _ = simplex_setup_and_update
-    jacobian = update_rule.update_parameters_jacobian_solution(
+    jacobian = jax.jacobian(update_rule.update_parameters, argnums=0)(
         solution_values, parameter_tensor, edges
     )
     step = 1e-3
@@ -195,9 +211,9 @@ def test_compute_fixed_update(simplex_setup_and_update):
 @pytest.mark.parametrize(
     ("gradient_function", "expected_name"),
     [
-        (corefunctions.grad_update_solution, "solution"),
-        (corefunctions.grad_update_parameter, "parameter"),
-        (corefunctions.grad_update_lambda, "lambda"),
+        (jax.grad(corefunctions.compute_fixed_update, argnums=0), "solution"),
+        (jax.grad(corefunctions.compute_fixed_update, argnums=1), "parameter"),
+        (jax.grad(corefunctions.compute_fixed_update, argnums=2), "lambda"),
     ],
     ids=["solution", "parameter", "lambda"],
 )

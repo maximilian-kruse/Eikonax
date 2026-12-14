@@ -204,8 +204,12 @@ def _autodiff_selected_candidate_derivatives(
             candidate: int = candidate,
             vertex_adjacency: jax.Array = vertex_adjacency,
         ) -> jax.Array:
-            update_candidates, _ = corefunctions.compute_update_candidates_from_adjacent_simplex(
-                u, tensors, vertex_adjacency[row], mesh_data.vertices, update_rule
+            # Single incidence, differentiated on its own, without segment operations
+            values, parameter_tensors, edges = corefunctions.gather_incidence_data(
+                u, tensors, vertex_adjacency[row][None], mesh_data.vertices
+            )
+            update_candidates = corefunctions.compute_simplex_update_candidates(
+                values[0], parameter_tensors[0], tuple(edge[0] for edge in edges), update_rule
             )
             return update_candidates[candidate]
 

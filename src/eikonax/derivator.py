@@ -218,11 +218,13 @@ class PartialDerivator(eqx.Module):
     ]:
         """Compute the partial derivatives of the update of every vertex for every incidence.
 
-        For every incidence of a vertex and an adjacent simplex, the derivatives of all update
-        candidates are computed. The vertex update is the minimum over all candidates of all its
-        incidences, so only minimal candidates contribute. If several candidates attain the
-        minimum, the derivatives are averaged, as the minimum is not differentiable in that case.
-        The minima and the averaging are evaluated with segment operations over the vertices.
+        The update of a vertex is the minimum over all update candidates of all its incidences with
+        adjacent triangles. It only depends on the solution values and the tensors of these
+        triangles, so that its derivatives w.r.t. these local inputs can be obtained with
+        automatic differentiation of the sum of all vertex updates, without mixing contributions of
+        different vertices. The result is sparse by construction: one derivative per incidence.
+        If several candidates attain the minimum, the derivative is split equally among them, as the
+        minimum is not differentiable in that case.
 
         Args:
             solution_vector (jax.Array): Current solution
@@ -233,125 +235,33 @@ class PartialDerivator(eqx.Module):
                 triangle, and w.r.t. the tensor of the triangle, for every incidence
         """
         vertex_inds = self._adjacency_data[:, 0]
-        update_candidates = corefunctions.compute_update_candidates(
-            solution_vector, tensor_field, self._adjacency_data, self._vertices, self._update_rule
+        # All four candidates of all incidences of a vertex form one segment. The minimum is taken
+        # over the flattened candidates, not per incidence first, so that JAX splits the derivative
+        # equally among all tied candidates of a vertex.
+        segment_inds = jnp.repeat(vertex_inds, 4)
+        solution_values, parameter_tensors, edges = corefunctions.gather_incidence_data(
+            solution_vector, tensor_field, self._adjacency_data, self._vertices
         )
-        grad_update_solution_candidates, grad_update_parameter_candidates = jax.vmap(
-            self._compute_partial_derivative_candidates_from_adjacent_simplex,
-            in_axes=(None, None, 0),
-        )(solution_vector, tensor_field, self._adjacency_data)
 
-        vertex_min = jax.ops.segment_min(
-            jnp.min(update_candidates, axis=1),
-            vertex_inds,
-            num_segments=self._num_vertices,
-            indices_are_sorted=True,
-        )
-        is_minimal = update_candidates == vertex_min[vertex_inds][:, None]
-        num_minimal = jax.ops.segment_sum(
-            jnp.sum(is_minimal, axis=1),
-            vertex_inds,
-            num_segments=self._num_vertices,
-            indices_are_sorted=True,
-        )
-        weights = jnp.where(is_minimal, 1.0 / num_minimal[vertex_inds][:, None], 0.0)
+        def sum_of_vertex_updates(
+            local_solution_values: jtFloat[jax.Array, "num_incidences 2"],
+            local_parameter_tensors: jtFloat[jax.Array, "num_incidences dim dim"],
+        ) -> jtFloat[jax.Array, ""]:
+            update_candidates = jax.vmap(
+                corefunctions.compute_simplex_update_candidates, in_axes=(0, 0, 0, None)
+            )(local_solution_values, local_parameter_tensors, edges, self._update_rule)
+            vertex_updates = jax.ops.segment_min(
+                update_candidates.flatten(),
+                segment_inds,
+                num_segments=self._num_vertices,
+                indices_are_sorted=True,
+            )
+            return jnp.sum(vertex_updates)
 
-        # Select before multiplying, derivatives of non-minimal candidates are not meaningful
-        partial_derivative_solution = jnp.sum(
-            weights[..., None]
-            * jnp.where(is_minimal[..., None], grad_update_solution_candidates, 0.0),
-            axis=1,
-        )
-        partial_derivative_parameter = jnp.sum(
-            weights[..., None, None]
-            * jnp.where(is_minimal[..., None, None], grad_update_parameter_candidates, 0.0),
-            axis=1,
-        )
+        partial_derivative_solution, partial_derivative_parameter = jax.grad(
+            sum_of_vertex_updates, argnums=(0, 1)
+        )(solution_values, parameter_tensors)
         return partial_derivative_solution, partial_derivative_parameter
-
-    # ----------------------------------------------------------------------------------------------
-    def _compute_partial_derivative_candidates_from_adjacent_simplex(
-        self,
-        solution_vector: jtFloat[jax.Array, "num_vertices"],
-        tensor_field: jtFloat[jax.Array, "num_simplices dim dim"],
-        adjacency_data: jtInt[jax.Array, "4"],
-    ) -> tuple[jtFloat[jax.Array, "4 2"], jtFloat[jax.Array, "4 dim dim"]]:
-        r"""Compute partial derivatives for all update candidates within an adjacent simplex.
-
-        The update candidates are evaluated according to the different candidates for the
-        optimization parameters $\lambda$. Contributions are combined to the form of the involved
-        total differentials.
-
-        Args:
-            solution_vector (jax.Array): Global solution vector
-            tensor_field (jax.Array): Flobal parameter field
-            adjacency_data (jax.Array): Adjacency data for the given vertex and simplex
-
-        Returns:
-            tuple[jax.Array, jax.Array]: Derivative candidate from the given simplex
-        """
-        i, j, k, s = adjacency_data
-        tensor_dim = tensor_field.shape[1]
-        solution_values = jnp.array((solution_vector[j], solution_vector[k]))
-        edges = corefunctions.compute_edges(i, j, k, self._vertices)
-        parameter_tensor = tensor_field[s]
-        lambda_array = self._update_rule.update_parameters(solution_values, parameter_tensor, edges)
-        lambda_partial_solution, lambda_partial_parameter = self._compute_lambda_grad(
-            solution_values, parameter_tensor, edges
-        )
-        grad_update_solution = jnp.zeros((4, 2))
-        grad_update_parameter = jnp.zeros((4, tensor_dim, tensor_dim))
-
-        for i in range(4):
-            update_partial_lambda = corefunctions.grad_update_lambda(
-                solution_values, parameter_tensor, lambda_array[i], edges
-            )
-            update_partial_solution = corefunctions.grad_update_solution(
-                solution_values, parameter_tensor, lambda_array[i], edges
-            )
-            update_partial_parameter = corefunctions.grad_update_parameter(
-                solution_values, parameter_tensor, lambda_array[i], edges
-            )
-            grad_update_solution = grad_update_solution.at[i, :].set(
-                update_partial_lambda * lambda_partial_solution[i, :] + update_partial_solution
-            )
-            grad_update_parameter = grad_update_parameter.at[i, ...].set(
-                update_partial_lambda * lambda_partial_parameter[i, ...] + update_partial_parameter
-            )
-        return grad_update_solution, grad_update_parameter
-
-    # ----------------------------------------------------------------------------------------------
-    def _compute_lambda_grad(
-        self,
-        solution_values: jtFloat[jax.Array, "2"],
-        parameter_tensor: jtFloat[jax.Array, "dim dim"],
-        edges: tuple[
-            jtFloat[jax.Array, "dim"], jtFloat[jax.Array, "dim"], jtFloat[jax.Array, "dim"]
-        ],
-    ) -> tuple[jtFloat[jax.Array, "4 2"], jtFloat[jax.Array, "4 dim dim"]]:
-        """Compute the partial derivatives of update parameters for a single vertex.
-
-        This method evaluates the partial derivatives of the update parameters with respect to the
-        current solution vector and the given parameter field, for a single triangle.
-
-        Args:
-            solution_values (jax.Array): Current solution values at the opposite vertices of the
-                considered triangle
-            parameter_tensor (jax.Array): Parameter tensor for the given triangle
-            edges (tuple[jax.Array, jax.Array, jax.Array]): Edges of the considered triangle
-
-        Returns:
-            tuple[jax.Array, jax.Array]: Jacobians of the update parameters w.r.t.
-                the solution vector and the parameter tensor
-        """
-        lambda_partial_solution = self._update_rule.update_parameters_jacobian_solution(
-            solution_values, parameter_tensor, edges
-        )
-        lambda_partial_parameter = self._update_rule.update_parameters_jacobian_parameter(
-            solution_values, parameter_tensor, edges
-        )
-
-        return lambda_partial_solution, lambda_partial_parameter
 
 
 # ==================================================================================================

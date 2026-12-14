@@ -13,8 +13,10 @@ Functions:
     AbstractUpdateRule: Interface for the treatment of the update parameter
     HardUpdateRule: Discard update parameters outside of the feasible interval
     SoftUpdateRule: Map update parameters smoothly to the feasible interval
-    compute_update_candidates_from_adjacent_simplex: Compute all possible update candidates from an
-        adjacent triangle.
+    compute_simplex_update_candidates: Compute all possible update candidates from an adjacent
+        triangle.
+    gather_incidence_data: Gather the local data of the update for all incidences of vertices and
+        triangles.
     compute_update_candidates: Compute all update candidates for all vertices.
 """
 
@@ -219,10 +221,15 @@ class AbstractUpdateRule(eqx.Module):
     do not belong to the computed solution. Both components therefore take an update rule object,
     instead of separate settings.
 
+    Update rules are differentiated with JAX to compute the partial derivatives of the update
+    operator in the [`PartialDerivator`][eikonax.derivator.PartialDerivator]. Implementations
+    therefore need finite derivatives for all inputs, including the branches of a `jnp.where` that
+    are not selected, as `0 * inf` or `0 * nan` would otherwise spoil the derivatives. This is
+    relevant, e.g., for imaginary roots of the update parameter, see
+    [`_compute_optimal_update_parameters`][eikonax.corefunctions._compute_optimal_update_parameters].
+
     Methods:
         update_parameters: Interface for the computation of all update parameter candidates
-        update_parameters_jacobian_solution: Jacobian of the candidates w.r.t. the solution values
-        update_parameters_jacobian_parameter: Jacobian of the candidates w.r.t. the tensor
     """
 
     # ----------------------------------------------------------------------------------------------
@@ -254,52 +261,6 @@ class AbstractUpdateRule(eqx.Module):
             jax.Array: Update parameter candidates
         """
         raise NotImplementedError
-
-    # ----------------------------------------------------------------------------------------------
-    def update_parameters_jacobian_solution(
-        self,
-        solution_values: jtFloat[jax.Array, "2"],
-        parameter_tensor: jtFloat[jax.Array, "dim dim"],
-        edges: tuple[
-            jtFloat[jax.Array, "dim"], jtFloat[jax.Array, "dim"], jtFloat[jax.Array, "dim"]
-        ],
-    ) -> jtFloat[jax.Array, "4 2"]:
-        """Jacobian of the update parameter candidates w.r.t. the solution values.
-
-        Args:
-            solution_values (jax.Array): Solution values at the other two vertices of the triangle
-            parameter_tensor (jax.Array): Tensor of the triangle
-            edges (tuple[jax.Array, jax.Array, jax.Array]): Edge vectors of the triangle
-
-        Returns:
-            jax.Array: Jacobian with shape (4, 2)
-        """
-        return jax.jacobian(self.update_parameters, argnums=0)(
-            solution_values, parameter_tensor, edges
-        )
-
-    # ----------------------------------------------------------------------------------------------
-    def update_parameters_jacobian_parameter(
-        self,
-        solution_values: jtFloat[jax.Array, "2"],
-        parameter_tensor: jtFloat[jax.Array, "dim dim"],
-        edges: tuple[
-            jtFloat[jax.Array, "dim"], jtFloat[jax.Array, "dim"], jtFloat[jax.Array, "dim"]
-        ],
-    ) -> jtFloat[jax.Array, "4 dim dim"]:
-        """Jacobian of the update parameter candidates w.r.t. the parameter tensor.
-
-        Args:
-            solution_values (jax.Array): Solution values at the other two vertices of the triangle
-            parameter_tensor (jax.Array): Tensor of the triangle
-            edges (tuple[jax.Array, jax.Array, jax.Array]): Edge vectors of the triangle
-
-        Returns:
-            jax.Array: Jacobian with shape (4, dim, dim)
-        """
-        return jax.jacobian(self.update_parameters, argnums=1)(
-            solution_values, parameter_tensor, edges
-        )
 
 
 # --------------------------------------------------------------------------------------------------
@@ -402,43 +363,73 @@ class SoftUpdateRule(AbstractUpdateRule):
 
 
 # --------------------------------------------------------------------------------------------------
-def compute_update_candidates_from_adjacent_simplex(
-    old_solution_vector: jtFloat[jax.Array, "num_vertices"],
-    tensor_field: jtFloat[jax.Array, "num_simplices dim dim"],
-    adjacency_data: jtInt[jax.Array, "4"],
-    vertices: jtFloat[jax.Array, "num_vertices dim"],
+def compute_simplex_update_candidates(
+    solution_values: jtFloat[jax.Array, "2"],
+    parameter_tensor: jtFloat[jax.Array, "dim dim"],
+    edges: tuple[jtFloat[jax.Array, "dim"], jtFloat[jax.Array, "dim"], jtFloat[jax.Array, "dim"]],
     update_rule: AbstractUpdateRule,
-) -> tuple[jtFloat[jax.Array, "4"], jtFloat[jax.Array, "4"]]:
+) -> jtFloat[jax.Array, "4"]:
     """Compute all possible update candidates from an adjacent triangle.
 
     Given a vertex and an adjacent triangle, this method computes all optimal update parameter
     candidates and the corresponding update values. To obey JAX's homogeneous array requirement,
-    update values are also computed for infeasible parameter values, and have to be masked in the
-    calling routine. This methods basically collects all results from the
+    update values are also computed for infeasible parameter values, and are masked with `jnp.inf`
+    afterwards. This methods basically collects all results from the
     [`update_parameters`][eikonax.corefunctions.AbstractUpdateRule.update_parameters]
     and [`compute_fixed_update`][eikonax.corefunctions.compute_fixed_update] functions.
 
     Args:
-        old_solution_vector (jax.Array): Given solution vector, as per a previous iteration
-        tensor_field (jax.Array): Array of all tensor fields
-        adjacency_data (jax.Array): One row of the flat adjacency data, i.e., a vertex, the other
-            two vertices of an adjacent triangle, and the triangle index
-        vertices (jax.Array): Array of all vertex coordinates
+        solution_values (jax.Array): Solution values at the other two vertices of the triangle
+        parameter_tensor (jax.Array): Tensor of the triangle
+        edges (tuple[jax.Array, jax.Array, jax.Array]): Edge vectors of the triangle
         update_rule (AbstractUpdateRule): Treatment of the update parameter, hard or soft
 
     Returns:
-        tuple[jax.Array, jax.Array]: Update values and parameter candidates from the given
-            triangle
+        jax.Array: Update values for all four update parameter candidates, infeasible candidates
+            are masked with jnp.inf
     """
-    i, j, k, s = adjacency_data
-    solution_values = jnp.array((old_solution_vector[j], old_solution_vector[k]), dtype=jnp.float32)
-    edges = compute_edges(i, j, k, vertices)
-    parameter_tensor = tensor_field[s]
     lambda_array = update_rule.update_parameters(solution_values, parameter_tensor, edges)
     update_candidates = jax.vmap(compute_fixed_update, in_axes=(None, None, 0, None))(
         solution_values, parameter_tensor, lambda_array, edges
     )
-    return update_candidates, lambda_array
+    # Infeasible update parameters are indicated with -1
+    return jnp.where(lambda_array != -1, update_candidates, jnp.inf)
+
+
+# --------------------------------------------------------------------------------------------------
+def gather_incidence_data(
+    solution_vector: jtFloat[jax.Array, "num_vertices"],
+    tensor_field: jtFloat[jax.Array, "num_simplices dim dim"],
+    adjacency_data: jtInt[jax.Array, "num_incidences 4"],
+    vertices: jtFloat[jax.Array, "num_vertices dim"],
+) -> tuple[
+    jtFloat[jax.Array, "num_incidences 2"],
+    jtFloat[jax.Array, "num_incidences dim dim"],
+    tuple[
+        jtFloat[jax.Array, "num_incidences dim"],
+        jtFloat[jax.Array, "num_incidences dim"],
+        jtFloat[jax.Array, "num_incidences dim"],
+    ],
+]:
+    """Gather the local data of the update for all incidences of vertices and triangles.
+
+    Args:
+        solution_vector (jax.Array): Given solution vector, as per a previous iteration
+        tensor_field (jax.Array): Array of all tensor fields
+        adjacency_data (jax.Array): Flat adjacency data of the mesh
+        vertices (jax.Array): Array of all vertex coordinates
+
+    Returns:
+        tuple[jax.Array, jax.Array, tuple[jax.Array, jax.Array, jax.Array]]: For every incidence,
+            the solution values at the two other vertices of the triangle, the tensor of the
+            triangle, and the three edge vectors of the triangle
+    """
+    solution_values = solution_vector[adjacency_data[:, 1:3]].astype(jnp.float32)
+    parameter_tensors = tensor_field[adjacency_data[:, 3]]
+    edges = jax.vmap(compute_edges, in_axes=(0, 0, 0, None))(
+        adjacency_data[:, 0], adjacency_data[:, 1], adjacency_data[:, 2], vertices
+    )
+    return solution_values, parameter_tensors, edges
 
 
 # --------------------------------------------------------------------------------------------------
@@ -452,7 +443,7 @@ def compute_update_candidates(
     """Compute all update candidates for all vertices.
 
     This method combines all updates from adjacent triangles, as computed in the function
-    [`compute_update_candidates_from_adjacent_simplex`][eikonax.corefunctions.compute_update_candidates_from_adjacent_simplex],
+    [`compute_simplex_update_candidates`][eikonax.corefunctions.compute_simplex_update_candidates],
     for all incidences of vertices and triangles. Infeasible candidates are masked with `jnp.inf`.
 
     Args:
@@ -466,18 +457,9 @@ def compute_update_candidates(
         jax.Array: All possible update values for every incidence of a vertex and an adjacent
             triangle, infeasible candidates are masked with jnp.inf
     """
-    update_candidates, lambda_arrays = jax.vmap(
-        compute_update_candidates_from_adjacent_simplex, in_axes=(None, None, 0, None, None)
-    )(old_solution_vector, tensor_field, adjacency_data, vertices, update_rule)
-    # Mask infeasible update parameters, indicated with -1
-    return jnp.where(lambda_arrays != -1, update_candidates, jnp.inf)
-
-
-# ==================================================================================================
-"""Derivatives of elementary function based on JAX's AD capabilities."""
-# Derivative of update value function w.r.t. current solution values, 1x2
-grad_update_solution = jax.grad(compute_fixed_update, argnums=0)
-# Deritative of update value function w.r.t. parameter tensor, 1xDxD
-grad_update_parameter = jax.grad(compute_fixed_update, argnums=1)
-# Derivative of update value function w.r.t. update parameter, 1x1
-grad_update_lambda = jax.grad(compute_fixed_update, argnums=2)
+    solution_values, parameter_tensors, edges = gather_incidence_data(
+        old_solution_vector, tensor_field, adjacency_data, vertices
+    )
+    return jax.vmap(compute_simplex_update_candidates, in_axes=(0, 0, 0, None))(
+        solution_values, parameter_tensors, edges, update_rule
+    )
