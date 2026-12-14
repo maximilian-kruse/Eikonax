@@ -89,7 +89,7 @@ The above data class requires some further elaboration, which we give in the fol
             Non-jitted loops are very slow, and should only be used for small, exploratory runs.
 
     !!! info
-        Reaching `max_num_iterations` before the `tolerance` raises no error, the partial solution is returned. The solver issues a [`ConvergenceWarning`][eikonax.loops.ConvergenceWarning] for the while loops, and the `tolerance` of the returned [`Solution`][eikonax.solver.Solution] shows how far the solver is from convergence. Loops with a fixed number of iterations have no convergence criterion, and never warn.
+        Reaching `max_num_iterations` before the `tolerance` raises no error, the partial solution is returned. The solver issues a [`ConvergenceWarning`][eikonax.loops.ConvergenceWarning] for the while loops, and the returned [`Solution`][eikonax.solver.Solution] records the outcome: `converged` is `False`, and `tolerance` shows how far the solver is from convergence. Loops with a fixed number of iterations have no convergence criterion, so `converged` is `None` and they never warn.
 
 - **`max_value`** is the value to which all vertices not belonging to the initial active set $\Gamma$ are initialized. For the algorithm to be well defined, this value needs to be larger than any value of the actual solution.
 - **`update_rule`** determines how the update parameters $\lambda$ are restricted to the feasible interval $[0, 1]$. Two rules are available:
@@ -106,7 +106,7 @@ eikonax_solver = solver.Solver(mesh_data, solver_data, initial_sites)
 solution = eikonax_solver.run(tensor_field)
 ```
 
-A successful solver run returns a [`Solution`][eikonax.solver.Solution] data class, which contains the actual solution array, the number of performed iterations, and the change between the last two iterates (the reached tolerance). In our example, the solution of the eikonal equation looks like this:
+A successful solver run returns a [`Solution`][eikonax.solver.Solution] data class, which contains the actual solution array, the number of performed iterations, the change between the last two iterates (the reached tolerance), and whether the solver `converged`. In our example, the solution of the eikonal equation looks like this:
 
 <figure markdown="span">
   ![Solution](../images/ug_solve_solution.png){ width="700" }

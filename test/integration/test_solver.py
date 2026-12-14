@@ -176,6 +176,7 @@ def test_solver_without_convergence_returns_partial_solution_and_warns(
     assert record[0].filename == __file__  # points to the caller of `Solver.run`
     assert solution.num_iterations == 2
     assert solution.tolerance > tolerance
+    assert solution.converged is False
     assert np.asarray(solution.values).max() == 1000  # vertices not reached keep `max_value`
 
 
@@ -186,6 +187,7 @@ def test_solver_with_fixed_number_of_iterations_never_warns(hard_mesh_setup_10x1
         warnings.simplefilter("error")
         solution = _run_solution(hard_mesh_setup_10x10, _loop("jitted_for", max_num_iterations=2))
     assert solution.tolerance > 1e-6
+    assert solution.converged is None
 
 
 # --------------------------------------------------------------------------------------------------
@@ -193,7 +195,8 @@ def test_solver_with_fixed_number_of_iterations_never_warns(hard_mesh_setup_10x1
 def test_solver_that_converges_does_not_warn(hard_mesh_setup_10x10, loop_type):
     with warnings.catch_warnings():
         warnings.simplefilter("error")
-        _run_solution(hard_mesh_setup_10x10, _loop(loop_type, max_num_iterations=1000))
+        solution = _run_solution(hard_mesh_setup_10x10, _loop(loop_type, max_num_iterations=1000))
+    assert solution.converged is True
 
 
 # --------------------------------------------------------------------------------------------------

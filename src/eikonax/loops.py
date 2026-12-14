@@ -40,10 +40,12 @@ _INTERNAL_FRAMES = (str(Path(__file__).parent), str(Path(eqx.__file__).parent), 
 
 
 # --------------------------------------------------------------------------------------------------
-def _warn_if_not_converged(
+def _check_tolerance(
     tolerance: jtFloat[jax.Array, ""], target: Real, max_num_iterations: int
-) -> None:
-    if tolerance > target:
+) -> bool:
+    """Compare the final tolerance to the target, and warn if the target is missed."""
+    converged = bool(tolerance <= target)
+    if not converged:
         warnings.warn(
             f"Solver stopped after the maximum number of {max_num_iterations} iterations without "
             f"reaching the tolerance: {float(tolerance):.3e} > {target:.3e}",
@@ -52,6 +54,7 @@ def _warn_if_not_converged(
             # those of the Equinox and beartype method wrappers
             skip_file_prefixes=_INTERNAL_FRAMES,
         )
+    return converged
 
 
 # ==================================================================================================
@@ -70,7 +73,7 @@ class AbstractLoop(eqx.Module):
 
     Methods:
         run: Interface for the execution of the loop
-        check_convergence: Warn if the final tolerance of a run does not meet the loop's criterion
+        check_convergence: Evaluate if a run has converged, and warn if it has not
     """
 
     max_num_iterations: Annotated[int, Is[lambda x: x > 0]]
@@ -103,16 +106,21 @@ class AbstractLoop(eqx.Module):
         raise NotImplementedError
 
     # ----------------------------------------------------------------------------------------------
-    def check_convergence(self, tolerance: jtFloat[jax.Array, ""]) -> None:  # noqa: ARG002
-        """Warn if the result of a run has not converged.
+    def check_convergence(self, tolerance: jtFloat[jax.Array, ""]) -> bool | None:  # noqa: ARG002
+        """Evaluate the convergence of a run, and warn if it has not converged.
 
-        This is separate from `run`, so that the checks happen outside of JIT-compiled code. Loops
-        without a tolerance criterion, which always run a fixed number of iterations, never warn.
+        This is separate from `run`, so that the check happens outside of JIT-compiled code. Loops
+        without a tolerance criterion, which always run a fixed number of iterations, have no
+        notion of convergence. They return `None`, and never warn.
 
         Args:
             tolerance (jax.Array): Final tolerance returned by `run`
+
+        Returns:
+            bool | None: Whether the final tolerance meets the criterion of the loop, or `None` if
+                the loop has no such criterion
         """
-        return
+        return None
 
 
 # ==================================================================================================
@@ -210,13 +218,16 @@ class JittedWhileLoop(AbstractLoop):
         return solution_vector, num_iterations, tolerance
 
     # ----------------------------------------------------------------------------------------------
-    def check_convergence(self, tolerance: jtFloat[jax.Array, ""]) -> None:
-        """Warn if the final tolerance exceeds the tolerance of the loop.
+    def check_convergence(self, tolerance: jtFloat[jax.Array, ""]) -> bool:
+        """Evaluate if the final tolerance meets the tolerance of the loop, warn if it does not.
 
         Args:
             tolerance (jax.Array): Final tolerance returned by `run`
+
+        Returns:
+            bool: `True` if the tolerance is reached, `False` otherwise
         """
-        _warn_if_not_converged(tolerance, self.tolerance, self.max_num_iterations)
+        return _check_tolerance(tolerance, self.tolerance, self.max_num_iterations)
 
 
 # ==================================================================================================
@@ -284,10 +295,13 @@ class NonJittedWhileLoop(AbstractLoop):
         return solution_vector, iteration_counter, tolerance
 
     # ----------------------------------------------------------------------------------------------
-    def check_convergence(self, tolerance: jtFloat[jax.Array, ""]) -> None:
-        """Warn if the final tolerance exceeds the tolerance of the loop.
+    def check_convergence(self, tolerance: jtFloat[jax.Array, ""]) -> bool:
+        """Evaluate if the final tolerance meets the tolerance of the loop, warn if it does not.
 
         Args:
             tolerance (jax.Array): Final tolerance returned by `run`
+
+        Returns:
+            bool: `True` if the tolerance is reached, `False` otherwise
         """
-        _warn_if_not_converged(tolerance, self.tolerance, self.max_num_iterations)
+        return _check_tolerance(tolerance, self.tolerance, self.max_num_iterations)

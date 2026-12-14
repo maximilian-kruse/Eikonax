@@ -56,13 +56,17 @@ class Solution:
         values (jax.Array): Actual solution vector.
         num_iterations (int): Number of iterations performed in the solve.
         tolerance (jax.Array): Supremum norm of the difference between the last two iterates.
-            This is the only indication for convergence, as reaching the maximum number of
-            iterations raises no error.
+        converged (bool | None): Whether the solver reached its tolerance. A solver that stops at
+            the maximum number of iterations does not fail, it returns the partial solution with
+            `converged=False` and issues a [`ConvergenceWarning`][eikonax.loops.ConvergenceWarning].
+            `None` for loops with a fixed number of iterations, which have no convergence
+            criterion.
     """
 
     values: jtFloat[jax.Array, "num_vertices"]
     num_iterations: int | jtInt[jax.Array, ""]
-    tolerance: jtFloat[jax.Array, ""] | None = None
+    tolerance: jtFloat[jax.Array, ""]
+    converged: bool | None
 
 
 # ==================================================================================================
@@ -173,13 +177,16 @@ class Solver(eqx.Module):
         solution_vector, num_iterations, tolerance = self.solver_data.loop.run(
             _GlobalUpdate(self, tensor_field), initial_guess
         )
-        self.solver_data.loop.check_convergence(tolerance)
+        converged = self.solver_data.loop.check_convergence(tolerance)
         assert solution_vector.shape[0] == self.mesh_data.vertices.shape[0], (
             f"Solution vector needs to have shape {self.mesh_data.vertices.shape[0]}, "
             f"but has shape {solution_vector.shape}"
         )
         solution = Solution(
-            values=solution_vector, num_iterations=num_iterations, tolerance=tolerance
+            values=solution_vector,
+            num_iterations=num_iterations,
+            tolerance=tolerance,
+            converged=converged,
         )
         return solution
 

@@ -132,13 +132,14 @@ def test_abstract_loop_cannot_be_instantiated():
 def test_while_loops_warn_only_if_tolerance_is_not_reached(loop):
     with warnings.catch_warnings():
         warnings.simplefilter("error")
-        loop.check_convergence(jnp.float32(1e-3))  # reached, bound is inclusive
+        assert loop.check_convergence(jnp.float32(1e-3)) is True  # reached, bound is inclusive
     with pytest.warns(loops.ConvergenceWarning, match="10 iterations.*2.000e-03 > 1.000e-03"):
-        loop.check_convergence(jnp.float32(2e-3))
+        assert loop.check_convergence(jnp.float32(2e-3)) is False
 
 
 # --------------------------------------------------------------------------------------------------
-def test_fixed_iteration_loop_never_warns():
+def test_fixed_iteration_loop_has_no_notion_of_convergence():
     with warnings.catch_warnings():
         warnings.simplefilter("error")
-        loops.JittedForLoop(max_num_iterations=3).check_convergence(jnp.float32(1e10))
+        loop = loops.JittedForLoop(max_num_iterations=3)
+        assert loop.check_convergence(jnp.float32(1e10)) is None
