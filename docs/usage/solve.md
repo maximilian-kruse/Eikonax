@@ -83,13 +83,13 @@ The above data class requires some further elaboration, which we give in the fol
 - **`loop`** determines the outer loop procedure. Each loop carries exactly the settings it requires. Currently implemented options are:
     1. [`JittedForLoop`][eikonax.loops.JittedForLoop]`(max_num_iterations)`: JIT-compiles with JAX, runs a fixed number of iterations.
     2. [`JittedWhileLoop`][eikonax.loops.JittedWhileLoop]`(max_num_iterations, tolerance)`: JIT-compiles with JAX, runs until `tolerance` is reached or the maximum number of iterations has been performed. The `tolerance` is the absolute difference in supremum norm $||\mathbf{u}^{(k+1)} - \mathbf{u}^{(k)}||$ of two solution vector iterates, according to the global update procedure $\mathbf{u}^{(k+1)} = \mathbf{G}(\mathbf{u}^{(k)})$.
-    3. [`NonJittedWhileLoop`][eikonax.loops.NonJittedWhileLoop]`(max_num_iterations, tolerance, log_interval, logger)`: Like `JittedWhileLoop`, but not JIT-compiled, and with log output every `log_interval` iterations through the given [Logger][eikonax.logging.Logger].
+    3. [`NonJittedWhileLoop`][eikonax.loops.NonJittedWhileLoop]`(max_num_iterations, tolerance, log_interval, logger)`: Like `JittedWhileLoop`, but not JIT-compiled, and with log output every `log_interval` iterations through the given [Logger][eikonax.logs.Logger].
 
         !!! warning
             Non-jitted loops are very slow, and should only be used for small, exploratory runs.
 
     !!! info
-        Reaching `max_num_iterations` raises no error. The `tolerance` of the returned [`Solution`][eikonax.solver.Solution] is the only indication whether the solver has converged.
+        Reaching `max_num_iterations` before the `tolerance` raises no error, the partial solution is returned. The solver issues a [`ConvergenceWarning`][eikonax.loops.ConvergenceWarning] for the while loops, and the `tolerance` of the returned [`Solution`][eikonax.solver.Solution] shows how far the solver is from convergence. Loops with a fixed number of iterations have no convergence criterion, and never warn.
 
 - **`max_value`** is the value to which all vertices not belonging to the initial active set $\Gamma$ are initialized. For the algorithm to be well defined, this value needs to be larger than any value of the actual solution.
 - **`update_rule`** determines how the update parameters $\lambda$ are restricted to the feasible interval $[0, 1]$. Two rules are available:

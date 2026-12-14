@@ -1,3 +1,0 @@
-# Logging
-
-::: eikonax.logging

@@ -142,6 +142,11 @@ class Solver(eqx.Module):
         Raises:
             ValueError: Checks that tensor field and initial sites are compatible with the mesh.
 
+        Warns:
+            ConvergenceWarning: If a loop with a tolerance reaches its maximum number of
+                iterations before the tolerance, see
+                [`ConvergenceWarning`][eikonax.loops.ConvergenceWarning].
+
         Returns:
             Solution: Eikonax solution object.
         """
@@ -168,6 +173,7 @@ class Solver(eqx.Module):
         solution_vector, num_iterations, tolerance = self.solver_data.loop.run(
             _GlobalUpdate(self, tensor_field), initial_guess
         )
+        self.solver_data.loop.check_convergence(tolerance)
         assert solution_vector.shape[0] == self.mesh_data.vertices.shape[0], (
             f"Solution vector needs to have shape {self.mesh_data.vertices.shape[0]}, "
             f"but has shape {solution_vector.shape}"

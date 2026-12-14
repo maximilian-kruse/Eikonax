@@ -1,3 +1,4 @@
+import warnings
 from unittest.mock import create_autospec
 
 import equinox as eqx
@@ -7,7 +8,7 @@ import numpy as np
 import pytest
 from beartype.roar import BeartypeCallHintViolation
 
-from eikonax import logging, loops
+from eikonax import logs, loops
 
 
 class _Halve(eqx.Module):
@@ -20,8 +21,8 @@ class _Halve(eqx.Module):
 _INITIAL_GUESS = jnp.array([1.0, 4.0], dtype=jnp.float32)
 
 
-def _silent_logger() -> logging.Logger:
-    return create_autospec(logging.Logger, instance=True)
+def _silent_logger() -> logs.Logger:
+    return create_autospec(logs.Logger, instance=True)
 
 
 # --------------------------------------------------------------------------------------------------
@@ -115,3 +116,29 @@ def test_loops_reject_non_positive_settings(construct):
 def test_abstract_loop_cannot_be_instantiated():
     with pytest.raises(TypeError):
         loops.AbstractLoop(max_num_iterations=1)
+
+
+# --------------------------------------------------------------------------------------------------
+@pytest.mark.parametrize(
+    "loop",
+    [
+        loops.JittedWhileLoop(max_num_iterations=10, tolerance=1e-3),
+        loops.NonJittedWhileLoop(
+            max_num_iterations=10, tolerance=1e-3, log_interval=1, logger=_silent_logger()
+        ),
+    ],
+    ids=["jitted", "nonjitted"],
+)
+def test_while_loops_warn_only_if_tolerance_is_not_reached(loop):
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        loop.check_convergence(jnp.float32(1e-3))  # reached, bound is inclusive
+    with pytest.warns(loops.ConvergenceWarning, match="10 iterations.*2.000e-03 > 1.000e-03"):
+        loop.check_convergence(jnp.float32(2e-3))
+
+
+# --------------------------------------------------------------------------------------------------
+def test_fixed_iteration_loop_never_warns():
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        loops.JittedForLoop(max_num_iterations=3).check_convergence(jnp.float32(1e10))

@@ -6,6 +6,7 @@ objects. Every loop carries exactly the settings that it requires, so that no se
 missing for a specific loop type.
 
 Classes:
+    ConvergenceWarning: Warning for loops that stop before reaching their tolerance
     AbstractLoop: Interface for loops over the global update operator
     JittedForLoop: JIT-compiled loop with a fixed number of iterations
     JittedWhileLoop: JIT-compiled loop that runs until a tolerance is reached
@@ -13,9 +14,11 @@ Classes:
 """
 
 import time
+import warnings
 from abc import abstractmethod
 from collections.abc import Callable
 from numbers import Real
+from pathlib import Path
 from typing import Annotated, final
 
 import equinox as eqx
@@ -25,7 +28,30 @@ from beartype.vale import Is
 from jaxtyping import Float as jtFloat
 from jaxtyping import Int as jtInt
 
-from . import logging
+from . import logs
+
+
+# ==================================================================================================
+class ConvergenceWarning(UserWarning):
+    """Warning issued if a loop reaches its maximum number of iterations before its tolerance."""
+
+
+_INTERNAL_FRAMES = (str(Path(__file__).parent), str(Path(eqx.__file__).parent), "<@beartype(")
+
+
+# --------------------------------------------------------------------------------------------------
+def _warn_if_not_converged(
+    tolerance: jtFloat[jax.Array, ""], target: Real, max_num_iterations: int
+) -> None:
+    if tolerance > target:
+        warnings.warn(
+            f"Solver stopped after the maximum number of {max_num_iterations} iterations without "
+            f"reaching the tolerance: {float(tolerance):.3e} > {target:.3e}",
+            ConvergenceWarning,
+            # Point to the caller of Solver.run, whatever the number of frames in between, also
+            # those of the Equinox and beartype method wrappers
+            skip_file_prefixes=_INTERNAL_FRAMES,
+        )
 
 
 # ==================================================================================================
@@ -36,13 +62,15 @@ class AbstractLoop(eqx.Module):
     repeatedly. All loops report the same quantities, namely the final iterate, the number of
     performed iterations, and the change between the last two iterates in supremum norm. The latter
     is the only indication for convergence, as reaching the maximum number of iterations does not
-    raise an error.
+    raise an error. Loops with a tolerance issue a
+    [`ConvergenceWarning`][eikonax.loops.ConvergenceWarning] in that case, see `check_convergence`.
 
     Attributes:
         max_num_iterations (int): Maximum number of iterations after which to terminate
 
     Methods:
         run: Interface for the execution of the loop
+        check_convergence: Warn if the final tolerance of a run does not meet the loop's criterion
     """
 
     max_num_iterations: Annotated[int, Is[lambda x: x > 0]]
@@ -73,6 +101,18 @@ class AbstractLoop(eqx.Module):
                 iterations, and supremum norm of the difference between the last two iterates
         """
         raise NotImplementedError
+
+    # ----------------------------------------------------------------------------------------------
+    def check_convergence(self, tolerance: jtFloat[jax.Array, ""]) -> None:  # noqa: ARG002
+        """Warn if the result of a run has not converged.
+
+        This is separate from `run`, so that the checks happen outside of JIT-compiled code. Loops
+        without a tolerance criterion, which always run a fixed number of iterations, never warn.
+
+        Args:
+            tolerance (jax.Array): Final tolerance returned by `run`
+        """
+        return
 
 
 # ==================================================================================================
@@ -169,6 +209,15 @@ class JittedWhileLoop(AbstractLoop):
         )
         return solution_vector, num_iterations, tolerance
 
+    # ----------------------------------------------------------------------------------------------
+    def check_convergence(self, tolerance: jtFloat[jax.Array, ""]) -> None:
+        """Warn if the final tolerance exceeds the tolerance of the loop.
+
+        Args:
+            tolerance (jax.Array): Final tolerance returned by `run`
+        """
+        _warn_if_not_converged(tolerance, self.tolerance, self.max_num_iterations)
+
 
 # ==================================================================================================
 @final
@@ -182,12 +231,12 @@ class NonJittedWhileLoop(AbstractLoop):
         tolerance (Real): Absolute difference between iterates in supremum norm, below which the
             loop terminates
         log_interval (int): Iteration interval after which log info is written
-        logger (logging.Logger): Logger object for the output
+        logger (logs.Logger): Logger object for the output
     """
 
     tolerance: Annotated[Real, Is[lambda x: x > 0]]
     log_interval: Annotated[int, Is[lambda x: x > 0]]
-    logger: logging.Logger
+    logger: logs.Logger
 
     # ----------------------------------------------------------------------------------------------
     def run(
@@ -212,9 +261,9 @@ class NonJittedWhileLoop(AbstractLoop):
         tolerance = jnp.array(jnp.inf, dtype=initial_guess.dtype)
         start_time = time.time()
         log_values = {
-            "time": logging.LogValue(f"{'Time[s]:':<15}", "<15.3e"),
-            "iters": logging.LogValue(f"{'#Iterations:':<15}", "<15.3e"),
-            "tol": logging.LogValue(f"{'Tolerance:':<15}", "<15.3e"),
+            "time": logs.LogValue(f"{'Time[s]:':<15}", "<15.3e"),
+            "iters": logs.LogValue(f"{'#Iterations:':<15}", "<15.3e"),
+            "tol": logs.LogValue(f"{'Tolerance:':<15}", "<15.3e"),
         }
         self.logger.header(log_values.values())
 
@@ -233,3 +282,12 @@ class NonJittedWhileLoop(AbstractLoop):
                 self.logger.log(log_values.values())
 
         return solution_vector, iteration_counter, tolerance
+
+    # ----------------------------------------------------------------------------------------------
+    def check_convergence(self, tolerance: jtFloat[jax.Array, ""]) -> None:
+        """Warn if the final tolerance exceeds the tolerance of the loop.
+
+        Args:
+            tolerance (jax.Array): Final tolerance returned by `run`
+        """
+        _warn_if_not_converged(tolerance, self.tolerance, self.max_num_iterations)

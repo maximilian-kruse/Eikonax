@@ -92,3 +92,12 @@ def test_partial_derivator_takes_configuration_from_solver(mesh_small):
     # Initial sites of the solver are fixed points: no sensitivity to other vertices
     np.testing.assert_array_equal(dense[[0, 3]], 0)
     assert np.abs(dense[[1, 2, 4]]).sum() > 0
+
+
+# --------------------------------------------------------------------------------------------------
+@pytest.mark.parametrize("method_name", ["solve_backward", "solve_forward"])
+@pytest.mark.parametrize("shape", [(0,), (3,), (5,)])
+def test_derivative_solver_rejects_right_hand_side_of_wrong_shape(method_name, shape):
+    derivative_solver = derivator.DerivativeSolver(4, _causal_system_matrix())
+    with pytest.raises(ValueError, match=r"Right-hand side must have shape \(4,\)"):
+        getattr(derivative_solver, method_name)(np.ones(shape))

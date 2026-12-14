@@ -54,8 +54,8 @@ class Logger:
     This class is a minimal wrapper around the Python logger class. It provides handles for logging
     to the console or a file, depending on the user settings. Each instance owns its Python logger,
     so that several loggers, e.g., with different logfiles, do not interfere. The class's main
-    interface is the [`log`][eikonax.logging.Logger.log] method, which takes a list of
-    [`LogValue`][eikonax.logging.LogValue] objects and logs them with the given values and string
+    interface is the [`log`][eikonax.logs.Logger.log] method, which takes a list of
+    [`LogValue`][eikonax.logs.LogValue] objects and logs them with the given values and string
     formats.
 
     Methods:

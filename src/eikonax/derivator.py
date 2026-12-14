@@ -406,13 +406,17 @@ class DerivativeSolver:
             $\mathbf{v} = \mathbf{P}^T\bar{\mathbf{v}}$
 
         Args:
-            right_hand_side (jax.Array | npt.NDArray): RHS for the linear system solve
+            right_hand_side (jax.Array | npt.NDArray): RHS for the linear system solve, with one
+                entry per vertex
+
+        Raises:
+            ValueError: If the right-hand side does not have shape `(num_vertices,)`
 
         Returns:
             np.ndarray: Solution of the linear system solve, corresponding to the adjoint in an
                 optimization context.
         """
-        right_hand_side = np.asarray(right_hand_side, dtype=np.float32)
+        right_hand_side = self._validated_right_hand_side(right_hand_side)
         permutated_right_hand_side = self._sparse_permutation_matrix @ right_hand_side
         permutated_solution = self._factorization.solve(permutated_right_hand_side)
         solution = self._sparse_permutation_matrix.T @ permutated_solution
@@ -431,17 +435,36 @@ class DerivativeSolver:
         $\mathbf{x} = \mathbf{P}^T\bar{\mathbf{A}}^{-T}\mathbf{P}\mathbf{b}$.
 
         Args:
-            right_hand_side (jax.Array | npt.NDArray): RHS for the linear system solve
+            right_hand_side (jax.Array | npt.NDArray): RHS for the linear system solve, with one
+                entry per vertex
+
+        Raises:
+            ValueError: If the right-hand side does not have shape `(num_vertices,)`
 
         Returns:
             np.ndarray: Solution $\mathbf{x}$, e.g. the Jacobian-vector product for
                 $\mathbf{b} = \mathbf{G}_m\hat{\mathbf{m}}$.
         """
-        right_hand_side = np.asarray(right_hand_side, dtype=np.float32)
+        right_hand_side = self._validated_right_hand_side(right_hand_side)
         permutated_solution = self._factorization.solve(
             self._sparse_permutation_matrix @ right_hand_side, trans="T"
         )
         return self._sparse_permutation_matrix.T @ permutated_solution
+
+    # ----------------------------------------------------------------------------------------------
+    def _validated_right_hand_side(
+        self, right_hand_side: jtFloat[jax.Array | npt.NDArray, "num_vertices"]
+    ) -> npt.NDArray:
+        """Convert the right-hand side to `float32` and check its size against the system."""
+        right_hand_side = np.asarray(right_hand_side, dtype=np.float32)
+        num_points = self._sparse_system_matrix.shape[0]
+        if right_hand_side.shape != (num_points,):
+            msg = (
+                f"Right-hand side must have shape ({num_points},), one entry per vertex, "
+                f"but has shape {right_hand_side.shape}"
+            )
+            raise ValueError(msg)
+        return right_hand_side
 
     # ----------------------------------------------------------------------------------------------
     def _assemble_permutation_matrix(

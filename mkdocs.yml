@@ -122,7 +122,7 @@ nav:
       - Derivator: api/derivator.md
       - Tensorfield: api/tensorfield.md
       - Preprocessing: api/preprocessing.md
-      - Logging: api/logging.md
+      - Logging: api/logs.md
       - Core Functions: api/core.md
       - Tensor Algebra: api/linalg.md
       - Finite Differences: api/finitediff.md

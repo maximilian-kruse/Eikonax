@@ -1,9 +1,10 @@
 import dataclasses
+import warnings
 
 import numpy as np
 import pytest
 
-from eikonax import corefunctions, logging, loops, preprocessing, solver
+from eikonax import corefunctions, logs, loops, preprocessing, solver
 
 
 def _loop(loop_type: str, max_num_iterations: int, tolerance: float = 1e-8) -> loops.AbstractLoop:
@@ -13,7 +14,7 @@ def _loop(loop_type: str, max_num_iterations: int, tolerance: float = 1e-8) -> l
         case "jitted_while":
             return loops.JittedWhileLoop(max_num_iterations=max_num_iterations, tolerance=tolerance)
         case _:
-            logger = logging.Logger(logging.LoggerSettings(log_to_console=False, logfile_path=None))
+            logger = logs.Logger(logs.LoggerSettings(log_to_console=False, logfile_path=None))
             return loops.NonJittedWhileLoop(
                 max_num_iterations=max_num_iterations,
                 tolerance=tolerance,
@@ -163,18 +164,36 @@ def test_jitted_for_loop_runs_all_iterations(hard_mesh_setup_10x10):
 
 
 # --------------------------------------------------------------------------------------------------
-@pytest.mark.parametrize("loop_type", ["jitted_while", "nonjitted_while", "jitted_for"])
-def test_solver_without_convergence_returns_partial_solution_silently(
+@pytest.mark.parametrize("loop_type", ["jitted_while", "nonjitted_while"])
+def test_solver_without_convergence_returns_partial_solution_and_warns(
     hard_mesh_setup_10x10, loop_type
 ):
-    """Hitting `max_num_iterations` raises no error, the tolerance is the only indication."""
+    """Hitting `max_num_iterations` raises a warning, no error, and returns the partial solution."""
     tolerance = 1e-6
-    solution = _run_solution(
-        hard_mesh_setup_10x10, _loop(loop_type, max_num_iterations=2, tolerance=tolerance)
-    )
+    loop = _loop(loop_type, max_num_iterations=2, tolerance=tolerance)
+    with pytest.warns(loops.ConvergenceWarning, match="maximum number of 2 iterations") as record:
+        solution = _run_solution(hard_mesh_setup_10x10, loop)
+    assert record[0].filename == __file__  # points to the caller of `Solver.run`
     assert solution.num_iterations == 2
     assert solution.tolerance > tolerance
     assert np.asarray(solution.values).max() == 1000  # vertices not reached keep `max_value`
+
+
+# --------------------------------------------------------------------------------------------------
+def test_solver_with_fixed_number_of_iterations_never_warns(hard_mesh_setup_10x10):
+    """A fixed-iteration loop has no convergence criterion, thus there is nothing to warn about."""
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        solution = _run_solution(hard_mesh_setup_10x10, _loop("jitted_for", max_num_iterations=2))
+    assert solution.tolerance > 1e-6
+
+
+# --------------------------------------------------------------------------------------------------
+@pytest.mark.parametrize("loop_type", ["jitted_while", "nonjitted_while"])
+def test_solver_that_converges_does_not_warn(hard_mesh_setup_10x10, loop_type):
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        _run_solution(hard_mesh_setup_10x10, _loop(loop_type, max_num_iterations=1000))
 
 
 # --------------------------------------------------------------------------------------------------
