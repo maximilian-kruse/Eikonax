@@ -3,7 +3,7 @@ authors = [{ name = "Maximilian Kruse", email = "maxkruse1604@gmail.com" }]
 maintainers = [{ name = "Maximilian Kruse", email = "maxkruse1604@gmail.com" }]
 description = "Differentiable Solver for the Anisotropic Eikonal Equation on Triangulated Meshes"
 name = "eikonax"
-requires-python = ">=3.13"
+requires-python = ">=3.14"
 dynamic = ["version"]
 readme = "README.md"
 license = { text = "MIT" }
@@ -12,6 +12,7 @@ classifiers = [
   "Development Status :: 3 - Alpha",
   "Operating System :: POSIX :: Linux",
   "Programming Language :: Python :: 3",
+  "Programming Language :: Python :: 3.14",
   "Environment :: GPU :: NVIDIA CUDA",
   "Intended Audience :: Science/Research",
   "License :: OSI Approved :: MIT License",
@@ -21,13 +22,13 @@ urls = { repository = "https://github.com/maximilian-kruse/Eikonax", documentati
 
 # --------------------------------------------------------------------------------------------------
 dependencies = [
-  "beartype>=0.21",
+  "beartype>=0.23",
   "equinox>=0.13",
-  "jax>=0.7",
+  "jax>=0.12",
   "jaxtyping>=0.3",
-  "numpy>=2.2",
-  "rustworkx>=0.16",
-  "scipy>=1.16",
+  "numpy>=2.5",
+  "rustworkx>=0.18",
+  "scipy>=1.18",
 ]
 
 
@@ -44,40 +45,40 @@ channels = ["conda-forge"]
 platforms = ["linux-64"]
 
 [tool.pixi.dependencies]
-python = ">=3.13"
-beartype = ">=0.21"
+python = ">=3.14"
+beartype = ">=0.23"
 equinox = ">=0.13"
-jax = ">=0.7"
+jax = ">=0.12"
 jaxtyping = ">=0.3"
-numpy = ">=2.2"
-rustworkx = ">=0.16"
-scipy = ">=1.16"
+numpy = ">=2.5"
+rustworkx = ">=0.18"
+scipy = ">=1.18"
 
 [tool.pixi.pypi-dependencies]
 eikonax = { path = ".", editable = true }
 
 # -- Features and environments ---------------------------------------------------------------------
 [tool.pixi.feature.test.dependencies]
-pytest = ">=8.4"
-pytest-cov = ">=6.2"
-pytest-xdist = ">=3.8"
+pytest = ">=9.2"
+pytest-cov = ">=7.1"
+pytest-xdist = ">=3.9"
 
 [tool.pixi.feature.test.tasks]
 test = "pytest"
 
 [tool.pixi.feature.dev.dependencies]
-pre-commit = ">=4.3"
-ruff = ">=0.12.10"
+pre-commit = ">=4.7"
+ruff = ">=0.17.7"
 
 [tool.pixi.feature.dev.tasks]
 format = "ruff format src test"
 lint = "ruff check src test"
 
 [tool.pixi.feature.docs.dependencies]
-git-cliff = ">=2.10"
-mkdocs-material = ">=9.6"
+git-cliff = ">=2.14"
+mkdocs-material = ">=9.8"
 mkdocs-autorefs = ">=1.4"
-mkdocstrings-python = ">=1.18"
+mkdocstrings-python = ">=2.0"
 
 [tool.pixi.feature.docs.tasks]
 docs = "mkdocs build"
@@ -85,10 +86,10 @@ docs-serve = "mkdocs serve"
 
 [tool.pixi.feature.examples.dependencies]
 jupyter = ">=1.1.1"
-matplotlib = ">=3.10.5"
-pandas = ">=2.3.2"
-pyvista = ">=0.46.3"
-seaborn = ">=0.13.2"
+matplotlib = ">=3.11"
+pandas = ">=3.1"
+pyvista = ">=0.49"
+seaborn = ">=0.13"
 
 [tool.pixi.environments]
 default = { features = ["test", "dev"] }
@@ -106,6 +107,12 @@ select = ["ALL"]
 ignore = [
   "COM812",
   "CPY001",
+  # Annotations are checked at runtime by beartype and jaxtyping: dimension strings are not forward
+  # references, and imports used only in annotations must remain available at runtime
+  "UP037",
+  "TC001",
+  "TC002",
+  "TC003",
   "EM101",
   "EM102",
   "FBT001",

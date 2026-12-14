@@ -28,7 +28,7 @@ jobs:
           enable-cache: true
       - name: Install dependencies
         id: install-deps
-        run: uv lock && uv sync --python 3.13 --group docs --group dev
+        run: uv lock && uv sync --python 3.14 --group docs --group dev
       - name: Build MkDocs documentation
         id: build-docs
         run: uv run mkdocs build

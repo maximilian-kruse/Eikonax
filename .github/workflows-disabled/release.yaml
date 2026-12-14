@@ -32,7 +32,7 @@ jobs:
           enable-cache: true
       - name: Install dependencies
         id: install-deps
-        run: uv lock && uv sync --python 3.13 --group docs --group dev
+        run: uv lock && uv sync --python 3.14 --group docs --group dev
       - name: Create changelog
         id: create-changelog
         run: uv run git-cliff --latest --strip all --output ${{ github.workspace }}/changelog.md
@@ -61,5 +61,5 @@ jobs:
       - name: Publish to PyPI
         id: publish-pypi
         run: |
-          uv lock && uv build --python 3.13
+          uv lock && uv build --python 3.14
           uv publish --publish-url https://upload.pypi.org/legacy/ --trusted-publishing always
