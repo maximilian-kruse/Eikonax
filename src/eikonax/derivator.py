@@ -34,7 +34,7 @@ class PartialDerivator(eqx.Module):
     $\mathbf{G}_u(\mathbf{u}, \mathbf{m})$, and the tensor field,
     $\mathbf{G}_M(\mathbf{u}, \mathbf{M})$. All derivatives are computed on the vertex level,
     exploiting the locality of interactions in the update operator (only adjacent simplices are
-    considered). Therefore, we can indeed assemble the complete derivative operators as parse data
+    considered). Therefore, we can indeed assemble the complete derivative operators as sparse data
     structures, not just Jacobian-vector or vector-Jacobian products, within a single pass over the
     computational mesh. Atomic functions on the vertex level are differentiated with Jax.
 
@@ -141,8 +141,7 @@ class PartialDerivator(eqx.Module):
 
         This method transforms the incidence-wise derivative array into an
         [`EikonaxSparseMatrix`][eikonax.linalg.EikonaxSparseMatrix] by extracting row indices,
-        column indices, and values. Derivatives at initial/boundary sites are zeroed out since
-        these vertices have fixed values.
+        column indices, and values.
 
         Args:
             partial_derivative_solution (jax.Array): Array of shape (num_incidences, 2). The last
@@ -156,10 +155,6 @@ class PartialDerivator(eqx.Module):
                 [`convert_to_scipy_sparse`][eikonax.linalg.convert_to_scipy_sparse].
         """
         vertex_inds = self.mesh_data.adjacency_data[:, 0]
-        is_initial_site = jnp.isin(vertex_inds, self.initial_sites.inds)
-        partial_derivative_solution = jnp.where(
-            is_initial_site[:, None], 0.0, partial_derivative_solution
-        )
         eikonax_sparse_matrix = linalg.EikonaxSparseMatrix(
             row_inds=jnp.repeat(vertex_inds, 2),
             col_inds=self.mesh_data.adjacency_data[:, 1:3].flatten(),
@@ -177,7 +172,7 @@ class PartialDerivator(eqx.Module):
 
         This method wraps the tensor of parameter derivatives (with respect to the metric tensor
         field) into the project's sparse tensor data structure, which pairs the derivative values
-        with vertex and simplex indices. Derivatives at initial/boundary sites are zeroed out.
+        with vertex and simplex indices.
 
         Args:
             partial_derivative_parameter (jax.Array): Array of shape (num_incidences, dim, dim).
@@ -188,14 +183,9 @@ class PartialDerivator(eqx.Module):
             eikonax.linalg.DerivatorSparseTensor: Sparse tensor holding the derivative values
                 along with the vertex and simplex index of each incidence.
         """
-        vertex_inds = self.mesh_data.adjacency_data[:, 0]
-        is_initial_site = jnp.isin(vertex_inds, self.initial_sites.inds)
-        partial_derivative_parameter = jnp.where(
-            is_initial_site[:, None, None], 0.0, partial_derivative_parameter
-        )
         derivator_sparse_tensor = linalg.DerivatorSparseTensor(
             derivative_values=partial_derivative_parameter,
-            vertex_inds=vertex_inds,
+            vertex_inds=self.mesh_data.adjacency_data[:, 0],
             simplex_inds=self.mesh_data.adjacency_data[:, 3],
             num_vertices=self.mesh_data.num_vertices,
         )
@@ -217,6 +207,8 @@ class PartialDerivator(eqx.Module):
         triangles, so that its derivatives w.r.t. these local inputs can be obtained with
         automatic differentiation of the sum of all vertex updates, without mixing contributions of
         different vertices. The result is sparse by construction: one derivative per incidence.
+        Vertices with a fixed initial value do not depend on other vertices or tensors, so their
+        derivatives are zero.
         If several candidates attain the minimum, the derivative is split equally among them, as the
         minimum is not differentiable in that case.
 
@@ -255,6 +247,14 @@ class PartialDerivator(eqx.Module):
         partial_derivative_solution, partial_derivative_parameter = jax.grad(
             sum_of_vertex_updates, argnums=(0, 1)
         )(solution_values, parameter_tensors)
+        # Vertices with a fixed initial value do not depend on any other vertex or tensor
+        is_initial_site = jnp.isin(vertex_inds, self.initial_sites.inds)
+        partial_derivative_solution = jnp.where(
+            is_initial_site[:, None], 0.0, partial_derivative_solution
+        )
+        partial_derivative_parameter = jnp.where(
+            is_initial_site[:, None, None], 0.0, partial_derivative_parameter
+        )
         return partial_derivative_solution, partial_derivative_parameter
 
 
@@ -310,7 +310,7 @@ class DerivativeSolver:
     *Now comes the catch*: Through the strict causality of the Godunov update operator, we can find
     a unique and consistent ordering of vertex indices, such that the solution at a vertex $i$ is
     only informed by the solution at a vertex $j$, if $j$ occurs before $i$ in that ordering. The
-    matrix $\mathbf{G}_u$ has to form a directed, acyclic graph.
+    matrix $\mathbf{G}_u$ is thus (almost always) a directed, acyclic graph.
     This means that there is an orthogonal permutation matrix $\mathbf{P}$ such that for
     $\bar{\mathbf{G}}_u = \mathbf{P}\mathbf{G}_u\mathbf{P}^T$ an entry $(\bar{\mathbf{G}}_u)_{ij}$
     is only non-zero if $i > j$. In total, we can write
@@ -329,8 +329,15 @@ class DerivativeSolver:
     where $\bar{\mathbf{A}}$ is an upper triangular matrix with unit diagonal. Hence, it is
     invertible through simple back-substitution.
 
+    !!! note
+        On triangles that are obtuse in the metric of the tensor field, two vertices can update
+        each other, which gives a cycle in the graph of $\mathbf{G}_u$. The vertices are then
+        ordered by the strongly connected components of the graph, and $\bar{\mathbf{A}}$ is block
+        triangular, with a small dense block per cycle. The matrix remains regular, and the
+        factorization still has no relevant fill-in.
+
     The `DerivativeSolver` component does exactly this: It sets up the matrices $\mathbf{P}$ and
-    $\bar{\mathbf{A}}$, permutates inputs/outputs, and solves the sparse linear system through
+    $\bar{\mathbf{A}}$, permutes inputs/outputs, and solves the sparse linear system through
     back-substitution.
 
     !!! tip "Speedy gradients"

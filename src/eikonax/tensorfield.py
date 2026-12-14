@@ -364,7 +364,6 @@ class TensorField(eqx.Module):
     """
 
     # Equinox modules are data classes, so we have to define attributes at the class level
-    _num_simplices: int
     _simplex_inds: jtInt[jax.Array, "num_simplices"]
     _vector_to_simplices_map: AbstractVectorToSimplicesMap
     _simplex_tensor: AbstractSimplexTensor
@@ -387,7 +386,6 @@ class TensorField(eqx.Module):
                 parameters.
             simplex_tensor (AbstractSimplexTensor): Tensor field assembly for a given simplex.
         """
-        self._num_simplices = num_simplices
         self._simplex_inds = jnp.arange(num_simplices)
         self._vector_to_simplices_map = vector_to_simplices_map
         self._simplex_tensor = simplex_tensor

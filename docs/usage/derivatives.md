@@ -198,7 +198,7 @@ output_partial_parameter_scipy = linalg.convert_to_scipy_sparse(output_partial_p
 total_grad = output_partial_parameter_scipy.T @ adjoint
 ```
 
-!!! tip "Reusability of the gradient copmutation"
+!!! tip "Reusability of the gradient computation"
     The setup of the derivative solver and $\mathbf{G}_m$ basically constitutes a sparse representation
     of the entire parametric Jacobian $\mathbf{J}$ at a point $\mathbf{m}$. Once assembled, arbitrary portions of
     the Jacobian can be constructed with negligible cost, even for large systems.

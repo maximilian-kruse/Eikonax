@@ -89,7 +89,7 @@ class Solver(eqx.Module):
     On the discrete level, we assume that the eikonal equation is solved on a triangulation formed
     by $N_V$ vertices and $N_S$ associated triangles. This means that for a tensor field
     $\mathbf{M}\in\mathbb{R}^{N_S\times d\times d}$, the solver computes a solution vector
-    $\mathbf{u}\in\mathbb{R}^{N_V}$. through iteraive updates
+    $\mathbf{u}\in\mathbb{R}^{N_V}$. through iterative updates
 
     $$
         \mathbf{u}^{(j+1)} = \mathbf{G}(\mathbf{u}^{(j)}, \mathbf{M}),
@@ -104,9 +104,9 @@ class Solver(eqx.Module):
     meaning that it considers updates from all adjacent triangles to a vertex, instead of all
     updates for all vertices per triangle. This allows to establish causality in the final solution,
     which is important for the efficient computation of parametric derivatives.
-    The solver class is mainly a wrapper around different loop constructs, which call vectorized
-    forms of the methods implemented in the [`corefunctions`][eikonax.corefunctions] module. These
-    loop constructs evolve around the loop functionality provided by JAX.
+    The solver class computes the global update with vectorized forms of the methods implemented in
+    the [`corefunctions`][eikonax.corefunctions] module. The iteration over this update is
+    delegated to the loop object in the solver settings, see the [`loops`][eikonax.loops] module.
 
     Attributes:
         mesh_data (preprocessing.MeshData): Vertex-based mesh data.
@@ -129,8 +129,8 @@ class Solver(eqx.Module):
     ) -> Solution:
         """Main interface for conducting solver runs.
 
-        The method initializes the solution vector and dispatches to the run method for the
-        selected loop type.
+        The method validates the inputs, initializes the solution vector, and iterates the global
+        update with the loop from the solver settings.
 
         !!! note
             The derivator expects the metric tensor field as used in the inner product for the
@@ -195,7 +195,7 @@ class Solver(eqx.Module):
     def _compute_global_update(
         self,
         solution_vector: jtFloat[jax.Array, "num_vertices"],
-        tensor_field: jtFloat[jax.Array, "num_vertices dim dim"],
+        tensor_field: jtFloat[jax.Array, "num_simplices dim dim"],
     ) -> jtFloat[jax.Array, "num_vertices"]:
         """Given a current state and tensor field, compute a new solution vector.
 

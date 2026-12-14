@@ -9,7 +9,7 @@ Classes:
     InitialSites: Initial site info.
 
 Functions:
-    create_test_mesh: Create a simple test mesh with Scipy's Delauny functionality.
+    create_test_mesh: Create a simple test mesh with Scipy's Delaunay functionality.
     get_adjacency_data: Preprocess mesh data for a vertex-centered evaluation.
 """
 

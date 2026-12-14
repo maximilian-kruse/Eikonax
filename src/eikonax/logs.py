@@ -1,8 +1,8 @@
 """Custom logging, based on Python's built-in logger.
 
 !!! info
-    Logging can only be used for non-jitted solver loops, it is thus only recommended for eploratory
-    runs on small test problems
+    Logging can only be used for non-jitted solver loops, it is thus only recommended for
+    exploratory runs on small test problems
 
 Classes:
     LoggerSettings: Data class for logger settings

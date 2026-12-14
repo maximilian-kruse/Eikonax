@@ -22,7 +22,7 @@ import numpy as np
 import numpy.typing as npt
 from jaxtyping import Real as jtReal
 
-from eikonax import solver, tensorfield
+from . import solver, tensorfield
 
 
 # ==================================================================================================
