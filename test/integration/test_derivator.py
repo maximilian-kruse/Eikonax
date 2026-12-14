@@ -1,8 +1,18 @@
+import jax
+import jax.numpy as jnp
 import numpy as np
 import pytest
 from scipy.sparse.csgraph import connected_components
 
-from eikonax import derivator, finitediff, linalg, preprocessing, tensorfield
+from eikonax import (
+    corefunctions,
+    derivator,
+    finitediff,
+    linalg,
+    preprocessing,
+    solver,
+    tensorfield,
+)
 
 
 @pytest.mark.parametrize("use_soft_update", [True, False], ids=["soft_update", "hard_update"])
@@ -12,8 +22,10 @@ def test_compute_partial_derivatives(setup_analytical_partial_derivative_tests, 
     )
     vertices, simplices, parameter_vector, tensor_field, initial_sites, derivator_data = input_data
     initial_sites = preprocessing.InitialSites(**initial_sites)
-    derivator_data = derivator.PartialDerivatorData(
-        **(derivator_data | {"use_soft_update": use_soft_update})
+    update_rule = (
+        corefunctions.SoftUpdateRule(**derivator_data)
+        if use_soft_update
+        else corefunctions.HardUpdateRule()
     )
     mesh_data = preprocessing.MeshData(vertices=vertices, simplices=simplices)
     tensor_on_simplex = tensorfield.InvLinearScalarSimplexTensor(dimension=vertices.shape[1])
@@ -23,7 +35,11 @@ def test_compute_partial_derivatives(setup_analytical_partial_derivative_tests, 
         vector_to_simplices_map=tensor_field_mapping,
         simplex_tensor=tensor_on_simplex,
     )
-    eikonax_derivator = derivator.PartialDerivator(mesh_data, derivator_data, initial_sites)
+    solver_data = solver.SolverData(
+        loop_type="jitted_for", max_value=1000, update_rule=update_rule, max_num_iterations=1
+    )
+    eikonax_solver = solver.Solver(mesh_data, solver_data, initial_sites)
+    eikonax_derivator = derivator.PartialDerivator(eikonax_solver)
     tensor_partial_parameter = tensor_field_object.assemble_jacobian(parameter_vector)
     output_partial_solution, output_partial_tensor = eikonax_derivator.compute_partial_derivatives(
         fwd_solution, tensor_field
@@ -154,3 +170,103 @@ def test_jittered_mesh_has_updates_from_larger_solution_values(
 
 
 # --------------------------------------------------------------------------------------------------
+
+
+# --------------------------------------------------------------------------------------------------
+def _autodiff_selected_candidate_derivatives(
+    mesh_data: preprocessing.MeshData,
+    update_rule: corefunctions.AbstractUpdateRule,
+    solution: jax.Array,
+    tensor_field: jax.Array,
+) -> tuple[np.ndarray, np.ndarray]:
+    """Reference for G_u and G_M: autodiff of the minimal update candidate, through lambda."""
+    num_vertices, num_simplices, dim = (
+        mesh_data.num_vertices,
+        mesh_data.num_simplices,
+        tensor_field.shape[1],
+    )
+    partial_solution = np.zeros((num_vertices, num_vertices))
+    partial_tensor = np.zeros((num_vertices, num_simplices, dim, dim))
+    for i in range(num_vertices):
+        adjacency = mesh_data.adjacency_data[i]
+        candidates = np.asarray(
+            corefunctions.compute_vertex_update_candidates(
+                solution, tensor_field, adjacency, mesh_data.vertices, update_rule
+            )
+        )
+        simplex, candidate = np.unravel_index(np.argmin(candidates), candidates.shape)
+
+        def selected_update(
+            u: jax.Array,
+            tensors: jax.Array,
+            simplex: int = simplex,
+            candidate: int = candidate,
+            adjacency: jax.Array = adjacency,
+        ) -> jax.Array:
+            update_candidates, _ = corefunctions.compute_update_candidates_from_adjacent_simplex(
+                u, tensors, adjacency[simplex], mesh_data.vertices, update_rule
+            )
+            return update_candidates[candidate]
+
+        partial_solution[i], partial_tensor[i] = jax.grad(selected_update, argnums=(0, 1))(
+            solution, tensor_field
+        )
+    return partial_solution, partial_tensor
+
+
+@pytest.mark.parametrize("order", [10, 20], ids=["order_10", "order_20"])
+def test_soft_update_partial_derivatives_include_update_parameter_sensitivity(order):
+    """For a soft update, the clipped update parameter is not stationary.
+
+    The partial derivatives then need the chain rule through the update parameter, which was
+    previously dropped. This shows up for low softminmax orders, which is why the order is
+    chosen low here.
+    """
+    rng = np.random.default_rng(0)
+    vertices, simplices = preprocessing.create_test_mesh((0, 1), (0, 1), 6, 6)
+    vertices = vertices + rng.uniform(-0.04, 0.04, vertices.shape)
+    mesh_data = preprocessing.MeshData(vertices=vertices, simplices=simplices)
+    initial_sites = preprocessing.InitialSites(inds=(0,), values=(0,))
+    tensor_field = np.array(
+        [np.diag(rng.uniform(0.5, 2, 2)) for _ in range(simplices.shape[0])], dtype=np.float32
+    )
+    update_rule = corefunctions.SoftUpdateRule(order=order, cutoff=1)
+    solver_data = solver.SolverData(
+        loop_type="jitted_while",
+        max_value=1000,
+        update_rule=update_rule,
+        max_num_iterations=1000,
+        tolerance=1e-8,
+    )
+    eikonax_solver = solver.Solver(mesh_data, solver_data, initial_sites)
+    solution = eikonax_solver.run(tensor_field).values
+    partial_solution, partial_tensor = derivator.PartialDerivator(
+        eikonax_solver
+    ).compute_partial_derivatives(solution, tensor_field)
+    expected_solution, expected_tensor = _autodiff_selected_candidate_derivatives(
+        mesh_data, update_rule, solution, jnp.asarray(tensor_field)
+    )
+    expected_solution[0] = 0
+    expected_tensor[0] = 0
+
+    assert np.isfinite(expected_solution).all()
+    assert np.isfinite(expected_tensor).all()
+    output_solution = linalg.convert_to_scipy_sparse(partial_solution).toarray()
+    output_tensor = np.zeros_like(expected_tensor)
+    adjacent_simplices = np.asarray(mesh_data.adjacency_data[..., 3])
+    for i, j in zip(*np.nonzero(adjacent_simplices >= 0), strict=True):
+        output_tensor[i, adjacent_simplices[i, j]] += np.asarray(
+            partial_tensor.derivative_values[i, j]
+        )
+    np.testing.assert_allclose(
+        output_solution,
+        expected_solution,
+        rtol=0,
+        atol=1e-4,
+    )
+    np.testing.assert_allclose(
+        output_tensor,
+        expected_tensor,
+        rtol=0,
+        atol=1e-4,
+    )

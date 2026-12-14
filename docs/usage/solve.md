@@ -53,7 +53,7 @@ The resulting field has a circular region of slow conductivity around the center
 With the mesh and tensor field, we can now set up the Eikonax solver. This requires the [`preprocessing`][eikonax.preprocessing] and [`solver`][eikonax.solver] modules.
 
 ```py
-from eikonax import preprocessing, solver
+from eikonax import corefunctions, preprocessing, solver
 ```
 
 
@@ -76,9 +76,7 @@ solver_data = solver.SolverData(
     max_num_iterations=1000,
     loop_type="jitted_while",
     max_value=1000,
-    use_soft_update=False,
-    softminmax_order=None,
-    softminmax_cutoff=None,
+    update_rule=corefunctions.HardUpdateRule(),
 )
 ```
 
@@ -95,13 +93,12 @@ The above data class requires some further elaboration, which we give in the fol
             Non-jitted loops are very slow, and should only be used for small, exploratory runs. On the other hand, a [Logger][eikonax.logging.Logger] can be passed to the solver for additional output.
 
 - **`max_value`** is the value to which all vertices not belonging to the initial active set $\Gamma$ are initialized. For the algorithm to be well defined, this value needs to be larger than any value of the actual solution.
-- **`use_soft_update`** determines whether to perform a differentiable transformation on the update parameters $\lambda$.
-  
-    !!! info
-        A soft update on the solution candidates $u$ is not performed, as this only has an effect for derivatives.
+- **`update_rule`** determines how the update parameters $\lambda$ are restricted to the feasible interval $[0, 1]$. Two rules are available:
+    1. [`HardUpdateRule`][eikonax.corefunctions.HardUpdateRule]: infeasible parameters are discarded. The update is continuous, but its derivative jumps where a parameter becomes infeasible.
+    2. [`SoftUpdateRule`][eikonax.corefunctions.SoftUpdateRule]`(order, cutoff)`: parameters are mapped smoothly to $[0, 1]$ by [`compute_softminmax`][eikonax.corefunctions.compute_softminmax] with order $\kappa$ (`order`). Parameters further than `cutoff` away from $[0, 1]$ are discarded. This makes the update continuously differentiable, at the price of a bias that decreases with the order.
 
-- **`softminmax_order`** is the order $\kappa$ of the differentiable transformation for $\lambda$, see [`compute_softminmax`][eikonax.corefunctions.compute_softminmax], only applies if `use_soft_update` is `True`.
-- **`softminmax_cutoff`** is the offset after which the differentiable transformation for $\lambda$ is truncated, see [`compute_softminmax`][eikonax.corefunctions.compute_softminmax], only applies if `use_soft_update` is `True`.
+    !!! info
+        The same update rule has to be used for the [`PartialDerivator`][eikonax.derivator.PartialDerivator] when computing derivatives of the solution. The solver provides it through [`Solver.update_rule`][eikonax.solver.Solver.update_rule].
 
 ## Initialization and Run
 We can now initialize the Eikonax [`Solver`][eikonax.solver.Solver] object and invoke its [`run`][eikonax.solver.Solver.run] method,

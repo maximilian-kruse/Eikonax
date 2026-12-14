@@ -3,7 +3,13 @@ import dataclasses
 import numpy as np
 import pytest
 
-from eikonax import logging, preprocessing, solver
+from eikonax import corefunctions, logging, preprocessing, solver
+
+
+def _update_rule(use_soft_update: bool, order: int) -> corefunctions.AbstractUpdateRule:
+    if use_soft_update:
+        return corefunctions.SoftUpdateRule(order=order, cutoff=1)
+    return corefunctions.HardUpdateRule()
 
 
 # --------------------------------------------------------------------------------------------------
@@ -17,9 +23,7 @@ def test_solver_run_reproduces_known_solution(
     solver_data = solver.SolverData(
         loop_type=loop_type,
         max_value=1000,
-        use_soft_update=use_soft_update,
-        softminmax_order=100 if use_soft_update else None,
-        softminmax_cutoff=1 if use_soft_update else None,
+        update_rule=_update_rule(use_soft_update, order=100),
         max_num_iterations=100,
         tolerance=1e-8,
         log_interval=1,
@@ -40,9 +44,7 @@ def _mesh_setup_10x10(use_soft_update: bool) -> tuple:
     solver_data = solver.SolverData(
         loop_type="jitted_while",
         max_value=1000,
-        use_soft_update=use_soft_update,
-        softminmax_order=20 if use_soft_update else None,
-        softminmax_cutoff=1 if use_soft_update else None,
+        update_rule=_update_rule(use_soft_update, order=20),
         max_num_iterations=1000,
         tolerance=1e-8,
         log_interval=1,
@@ -185,9 +187,7 @@ def test_solution_for_unit_tensor_is_bracketed_by_known_distances(num_points):
     solver_data = solver.SolverData(
         loop_type="jitted_while",
         max_value=1000,
-        use_soft_update=False,
-        softminmax_order=None,
-        softminmax_cutoff=None,
+        update_rule=corefunctions.HardUpdateRule(),
         max_num_iterations=2000,
         tolerance=1e-8,
     )

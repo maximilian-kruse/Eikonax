@@ -1,6 +1,7 @@
 import jax.numpy as jnp
 import numpy as np
 import pytest
+from beartype.roar import BeartypeCallHintViolation
 
 from eikonax import corefunctions
 
@@ -82,33 +83,105 @@ def test_compute_optimal_update_parameters(simplex_setup_and_optimal_lambda_cand
         ([-10, 10], jnp.array((0, 1, -1, -1))),
     ],
 )
-def test_compute_optimal_update_parameters_hard(
+def test_hard_update_rule_parameters(
     simplex_setup_and_optimal_lambda_candidates, lambda_input, lambda_expected, monkeypatch
 ):
     *input_data, _ = simplex_setup_and_optimal_lambda_candidates
     monkeypatch.setattr(
         "eikonax.corefunctions._compute_optimal_update_parameters", lambda *_: lambda_input
     )
-    output_lambda_values = corefunctions.compute_optimal_update_parameters_hard(*input_data)
+    output_lambda_values = corefunctions.HardUpdateRule().update_parameters(*input_data)
     np.testing.assert_allclose(output_lambda_values, lambda_expected, rtol=1e-5, atol=1e-8)
 
 
 # --------------------------------------------------------------------------------------------------
-def test_compute_optimal_update_parameters_soft(
-    simplex_setup_and_optimal_lambda_candidates, monkeypatch
-):
+def test_soft_update_rule_parameters(simplex_setup_and_optimal_lambda_candidates, monkeypatch):
     order, cutoff = 1, 1
     lambda_input = [jnp.array(-1.1, dtype=jnp.float32), jnp.array(2.1, dtype=jnp.float32)]
     *input_data, _ = simplex_setup_and_optimal_lambda_candidates
     monkeypatch.setattr(
         "eikonax.corefunctions._compute_optimal_update_parameters", lambda *_: lambda_input
     )
-    output_lambda_values = corefunctions.compute_optimal_update_parameters_soft(
-        *input_data, order, cutoff
-    )
+    output_lambda_values = corefunctions.SoftUpdateRule(
+        order=order, cutoff=cutoff
+    ).update_parameters(*input_data)
     np.testing.assert_allclose(
         output_lambda_values, jnp.array((0, 1, -1, -1)), rtol=1e-5, atol=1e-8
     )
+
+
+# --------------------------------------------------------------------------------------------------
+def test_optimal_update_parameters_imaginary_roots_are_infinite(simplex_geometry_and_tensor):
+    parameter_tensor, edges = simplex_geometry_and_tensor
+    solution_values = jnp.array([0.0, 100.0], dtype=jnp.float32)
+    lambda_1, lambda_2 = corefunctions._compute_optimal_update_parameters(
+        solution_values, parameter_tensor, edges
+    )
+    assert lambda_1 == jnp.inf
+    assert lambda_2 == -jnp.inf
+
+
+# --------------------------------------------------------------------------------------------------
+@pytest.mark.parametrize(
+    "update_rule",
+    [corefunctions.HardUpdateRule(), corefunctions.SoftUpdateRule(order=20, cutoff=1)],
+    ids=["hard", "soft"],
+)
+@pytest.mark.parametrize("delta_u", [0.6, 100.0], ids=["real_roots", "imaginary_roots"])
+def test_update_parameters_jacobians_are_finite(simplex_geometry_and_tensor, update_rule, delta_u):
+    """Jacobians must not contain NaN, even where the unused branch of a where is singular."""
+    parameter_tensor, edges = simplex_geometry_and_tensor
+    solution_values = jnp.array([0.0, delta_u], dtype=jnp.float32)
+    jacobian_solution = update_rule.update_parameters_jacobian_solution(
+        solution_values, parameter_tensor, edges
+    )
+    jacobian_parameter = update_rule.update_parameters_jacobian_parameter(
+        solution_values, parameter_tensor, edges
+    )
+    assert jacobian_solution.shape == (4, 2)
+    assert jacobian_parameter.shape == (4, *parameter_tensor.shape)
+    assert np.isfinite(jacobian_solution).all()
+    assert np.isfinite(jacobian_parameter).all()
+    # Boundary values 0 and 1 do not depend on the solution or the tensor
+    np.testing.assert_array_equal(jacobian_solution[:2], 0)
+    np.testing.assert_array_equal(jacobian_parameter[:2], 0)
+
+
+# --------------------------------------------------------------------------------------------------
+@pytest.mark.parametrize(
+    "update_rule",
+    [corefunctions.HardUpdateRule(), corefunctions.SoftUpdateRule(order=20, cutoff=1)],
+    ids=["hard", "soft"],
+)
+def test_update_parameters_jacobian_solution_matches_finite_differences(
+    simplex_setup_and_update, update_rule
+):
+    solution_values, parameter_tensor, _, edges, _ = simplex_setup_and_update
+    jacobian = update_rule.update_parameters_jacobian_solution(
+        solution_values, parameter_tensor, edges
+    )
+    step = 1e-3
+    for i in range(2):
+        direction = jnp.zeros(2, dtype=jnp.float32).at[i].set(step)
+        forward = update_rule.update_parameters(
+            solution_values + direction, parameter_tensor, edges
+        )
+        backward = update_rule.update_parameters(
+            solution_values - direction, parameter_tensor, edges
+        )
+        np.testing.assert_allclose(
+            jacobian[2:, i], ((forward - backward) / (2 * step))[2:], rtol=0, atol=2e-2
+        )
+
+
+# --------------------------------------------------------------------------------------------------
+def test_update_rule_validation():
+    with pytest.raises(TypeError):
+        corefunctions.AbstractUpdateRule()
+    with pytest.raises(BeartypeCallHintViolation):
+        corefunctions.SoftUpdateRule(order=0, cutoff=1)
+    with pytest.raises(BeartypeCallHintViolation):
+        corefunctions.SoftUpdateRule(order=10, cutoff=-1)
 
 
 # --------------------------------------------------------------------------------------------------
@@ -142,6 +215,11 @@ def test_compute_global_update_candidates(update_case):
     vertices, adjacency_data, tensor_field, softminmax_order, softminmax_cutoff = update_setup
     vertices = jnp.array(vertices, dtype=jnp.float32)
     adjacency_data = jnp.array(adjacency_data, dtype=jnp.int32)
+    update_rule = (
+        corefunctions.SoftUpdateRule(order=softminmax_order, cutoff=softminmax_cutoff)
+        if use_soft_update
+        else corefunctions.HardUpdateRule()
+    )
 
     for i in range(vertices.shape[0]):
         adj_data = adjacency_data[i, ...]
@@ -151,8 +229,6 @@ def test_compute_global_update_candidates(update_case):
             tensor_field,
             adj_data,
             vertices,
-            use_soft_update,
-            softminmax_order,
-            softminmax_cutoff,
+            update_rule,
         )
         np.testing.assert_allclose(update_candidates, exp_update_candidates, rtol=1e-5, atol=1e-8)

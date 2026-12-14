@@ -1,16 +1,14 @@
 import jax.numpy as jnp
 import pytest
 
-from eikonax import logging, preprocessing, solver
+from eikonax import corefunctions, logging, preprocessing, solver
 
 
 def _solver_data(**overrides: object) -> solver.SolverData:
     settings = {
         "loop_type": "jitted_for",
         "max_value": 1000,
-        "use_soft_update": False,
-        "softminmax_order": None,
-        "softminmax_cutoff": None,
+        "update_rule": corefunctions.HardUpdateRule(),
         "max_num_iterations": 10,
         "tolerance": 1e-6,
         "log_interval": 1,
@@ -33,6 +31,13 @@ def initial_sites():
 def tensor_field(mesh_small):
     _, simplices, _ = mesh_small
     return jnp.broadcast_to(jnp.identity(2), (simplices.shape[0], 2, 2))
+
+
+# --------------------------------------------------------------------------------------------------
+def test_update_rule_is_exposed_for_the_derivator(mesh_data, initial_sites):
+    update_rule = corefunctions.SoftUpdateRule(order=10, cutoff=1)
+    eikonax_solver = solver.Solver(mesh_data, _solver_data(update_rule=update_rule), initial_sites)
+    assert eikonax_solver.update_rule is update_rule
 
 
 # --------------------------------------------------------------------------------------------------

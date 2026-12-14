@@ -1,8 +1,9 @@
+import jax.numpy as jnp
 import numpy as np
 import pytest
 import scipy.sparse as sp
 
-from eikonax import derivator
+from eikonax import corefunctions, derivator, linalg, preprocessing, solver
 
 
 def _causal_system_matrix() -> sp.coo_array:
@@ -66,3 +67,26 @@ def test_derivative_solver_rejects_right_hand_side_of_wrong_size(method_name):
     derivative_solver = derivator.DerivativeSolver(4, _causal_system_matrix())
     with pytest.raises(ValueError):  # noqa: PT011 (the message is NumPy's, not ours)
         getattr(derivative_solver, method_name)(np.ones(3))
+
+
+# --------------------------------------------------------------------------------------------------
+def test_partial_derivator_takes_configuration_from_solver(mesh_small):
+    vertices, simplices, _ = mesh_small
+    update_rule = corefunctions.SoftUpdateRule(order=10, cutoff=1)
+    solver_data = solver.SolverData(
+        loop_type="jitted_for", max_value=1000, update_rule=update_rule, max_num_iterations=1
+    )
+    initial_sites = preprocessing.InitialSites(inds=(0, 3), values=(0, 0.1))
+    eikonax_solver = solver.Solver(
+        preprocessing.MeshData(vertices=vertices, simplices=simplices), solver_data, initial_sites
+    )
+    eikonax_derivator = derivator.PartialDerivator(eikonax_solver)
+
+    assert eikonax_derivator._update_rule is update_rule
+    tensor_field = jnp.broadcast_to(jnp.identity(2), (simplices.shape[0], 2, 2))
+    solution = eikonax_solver.run(tensor_field).values
+    partial_solution, _ = eikonax_derivator.compute_partial_derivatives(solution, tensor_field)
+    dense = linalg.convert_to_scipy_sparse(partial_solution).toarray()
+    # Initial sites of the solver are fixed points: no sensitivity to other vertices
+    np.testing.assert_array_equal(dense[[0, 3]], 0)
+    assert np.abs(dense[[1, 2, 4]]).sum() > 0

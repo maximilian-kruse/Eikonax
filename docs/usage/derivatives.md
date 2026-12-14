@@ -93,9 +93,7 @@ solver_data = solver.SolverData(
     max_num_iterations=1000,
     loop_type="jitted_while",
     max_value=1000,
-    use_soft_update=False,
-    softminmax_order=10,
-    softminmax_cutoff=0.01,
+    update_rule=corefunctions.SoftUpdateRule(order=10, cutoff=0.01),
 )
 initial_sites = preprocessing.InitialSites(inds=(0,), values=(0,))
 eikonax_solver = solver.Solver(mesh_data, solver_data, initial_sites)
@@ -108,23 +106,20 @@ Evaluating the gradient $g(\mathbf{m})$ is a two-step procedure in Eikonax. Firs
 given parameter vector $\mathbf{m}$ and associated solution $\mathbf{u}$, the
 partial derivatives $\mathbf{G}_u$ and $\mathbf{G}_M$ of the global update operator in the
 [iterative solver][eikonax.solver.Solver]. This can be done with the
-[`PartialDerivator`][eikonax.derivator.PartialDerivator] object. Its configuration in 
-[`PartialDerivatorData`][eikonax.derivator.PartialDerivatorData] is analogous to that of the
-[forward solver](./solve.md).
+[`PartialDerivator`][eikonax.derivator.PartialDerivator] object. It is constructed from the
+[forward solver](./solve.md) and takes mesh, initial sites and update rule from it.
 
 !!! note
-    First derivatives do not require a differentiable transformation for the update parameter $\lambda$.
-    Second derivatives do, however.
+    The derivatives are only consistent with the solution if all three are the same for the
+    solver and the derivator, which is guaranteed by this construction.
+    With a [`SoftUpdateRule`][eikonax.corefunctions.SoftUpdateRule], the update is continuously
+    differentiable w.r.t. the update parameter, with a [`HardUpdateRule`][eikonax.corefunctions.HardUpdateRule]
+    its derivative jumps where an update parameter becomes infeasible.
 
 ```py
 from eikonax import derivator
 
-derivator_data = derivator.PartialDerivatorData(
-    use_soft_update=False,
-    softminmax_order=None,
-    softminmax_cutoff=None,
-)
-eikonax_derivator = derivator.PartialDerivator(mesh_data, derivator_data, initial_sites)
+eikonax_derivator = derivator.PartialDerivator(eikonax_solver)
 ```
 
 We can obtain sparse representations (through local dependencies) of the partial derivatives via

@@ -7,7 +7,7 @@ import numpy as np
 import pytest
 from scipy.spatial import Delaunay
 
-from eikonax import derivator, linalg, preprocessing, solver, tensorfield
+from eikonax import corefunctions, derivator, linalg, preprocessing, solver, tensorfield
 
 if TYPE_CHECKING:
     import scipy.sparse as sp
@@ -46,11 +46,7 @@ def setup_analytical_partial_derivative_tests(mesh_small, solution_small_unit_te
     tensor_dim = 2
     parameter_vector = np.ones(simplices.shape[0], dtype=np.float32)
     tensor_field = np.repeat(np.identity(tensor_dim)[np.newaxis, :, :], simplices.shape[0], axis=0)
-    derivator_data = {
-        "use_soft_update": True,
-        "softminmax_order": 20,
-        "softminmax_cutoff": 1,
-    }
+    derivator_data = {"order": 20, "cutoff": 1}
     initial_sites = {"inds": (0,), "values": (0,)}
     input_data = (
         vertices,
@@ -208,19 +204,18 @@ def _derivative_setup(case_name: str, parameter_seed: int = 0) -> DerivativeSetu
         vertices, simplices = _jittered_mesh(case.num_points_per_axis)
     else:
         vertices, simplices = _surface_mesh(case.num_points_per_axis)
-    softminmax = {"softminmax_order": 100, "softminmax_cutoff": 1} if case.use_soft_update else {}
+    update_rule = (
+        corefunctions.SoftUpdateRule(order=100, cutoff=1)
+        if case.use_soft_update
+        else corefunctions.HardUpdateRule()
+    )
     solver_data = solver.SolverData(
         tolerance=1e-8,
         max_num_iterations=1000,
         loop_type="jitted_while",
         max_value=1000,
-        use_soft_update=case.use_soft_update,
-        softminmax_order=softminmax.get("softminmax_order"),
-        softminmax_cutoff=softminmax.get("softminmax_cutoff"),
+        update_rule=update_rule,
         log_interval=1,
-    )
-    derivator_data = derivator.PartialDerivatorData(
-        use_soft_update=case.use_soft_update, softminmax_order=100, softminmax_cutoff=1
     )
     mesh_data = preprocessing.MeshData(vertices=vertices, simplices=simplices)
     initial_sites = preprocessing.InitialSites(*case.initial_sites)
@@ -248,7 +243,7 @@ def _derivative_setup(case_name: str, parameter_seed: int = 0) -> DerivativeSetu
     parameter_field = tensor_field.assemble_field(parameter_vector)
     eikonal_solver = solver.Solver(mesh_data, solver_data, initial_sites)
     solution = eikonal_solver.run(parameter_field)
-    eikonax_derivator = derivator.PartialDerivator(mesh_data, derivator_data, initial_sites)
+    eikonax_derivator = derivator.PartialDerivator(eikonal_solver)
     output_partial_solution, output_partial_tensor = eikonax_derivator.compute_partial_derivatives(
         solution.values, parameter_field
     )

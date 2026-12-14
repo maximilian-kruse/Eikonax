@@ -34,11 +34,10 @@ class SolverData:
         loop_type (str): Type of loop for iterations,
             options are 'jitted_for', 'jitted_while', 'nonjitted_while'.
         max_value (Real): Maximum value for the initialization of the solution vector.
-        use_soft_update: Flag for using soft minmax approximation for optimization parameters
-        softminmax_order (int | None): Order of the soft minmax approximation for optimization
-            parameters. Only required if `use_soft_update` is True.
-        softminmax_cutoff (Real | None): Cutoff distance from [0,1] for the soft minmax function.
-            Only required if `use_soft_update` is True.
+        update_rule (corefunctions.AbstractUpdateRule): Treatment of the update parameters,
+            either [`HardUpdateRule`][eikonax.corefunctions.HardUpdateRule] or
+            [`SoftUpdateRule`][eikonax.corefunctions.SoftUpdateRule]. The same object has to be
+            passed to the partial derivator for consistent derivatives.
         max_num_iterations (int): Maximum number of iterations after which to terminate the solver.
             Required for all loop types
         tolerance (Real): Absolute difference between iterates in supremum norm, after which to
@@ -51,9 +50,7 @@ class SolverData:
         str, IsEqual["jitted_for"] | IsEqual["jitted_while"] | IsEqual["nonjitted_while"]
     ]
     max_value: Annotated[Real, Is[lambda x: x > 0]]
-    use_soft_update: bool
-    softminmax_order: Annotated[int, Is[lambda x: x > 0]] | None
-    softminmax_cutoff: Annotated[Real, Is[lambda x: x > 0]] | None
+    update_rule: corefunctions.AbstractUpdateRule
     max_num_iterations: Annotated[int, Is[lambda x: x > 0]]
     tolerance: Annotated[Real, Is[lambda x: x > 0]] | None = None
     log_interval: Annotated[int, Is[lambda x: x > 0]] | None = None
@@ -126,9 +123,7 @@ class Solver(eqx.Module):
     _adjacency_data: jax.Array
     _loop_type: str
     _max_value: Real
-    _use_soft_update: bool
-    _softminmax_order: int | None
-    _softminmax_cutoff: Real | None
+    _update_rule: corefunctions.AbstractUpdateRule
     _max_num_iterations: int
     _initial_site_inds: jax.Array
     _initial_site_values: jax.Array
@@ -162,15 +157,49 @@ class Solver(eqx.Module):
         self._adjacency_data = mesh_data.adjacency_data
         self._loop_type = solver_data.loop_type
         self._max_value = solver_data.max_value
-        self._use_soft_update = solver_data.use_soft_update
-        self._softminmax_order = solver_data.softminmax_order
-        self._softminmax_cutoff = solver_data.softminmax_cutoff
+        self._update_rule = solver_data.update_rule
         self._max_num_iterations = solver_data.max_num_iterations
         self._tolerance = solver_data.tolerance
         self._log_interval = solver_data.log_interval
         self._initial_site_inds = initial_sites.inds
         self._initial_site_values = initial_sites.values
         self._logger = logger
+
+    # ----------------------------------------------------------------------------------------------
+    @property
+    def num_vertices(self) -> int:
+        """Number of mesh vertices."""
+        return self._num_vertices
+
+    # ----------------------------------------------------------------------------------------------
+    @property
+    def num_simplices(self) -> int:
+        """Number of mesh simplices."""
+        return self._num_simplices
+
+    # ----------------------------------------------------------------------------------------------
+    @property
+    def vertices(self) -> jax.Array:
+        """Vertex coordinates of the mesh."""
+        return self._vertices
+
+    # ----------------------------------------------------------------------------------------------
+    @property
+    def adjacency_data(self) -> jax.Array:
+        """Vertex-wise adjacency data of the mesh."""
+        return self._adjacency_data
+
+    # ----------------------------------------------------------------------------------------------
+    @property
+    def initial_site_inds(self) -> jax.Array:
+        """Vertex indices of the initial sites."""
+        return self._initial_site_inds
+
+    # ----------------------------------------------------------------------------------------------
+    @property
+    def update_rule(self) -> corefunctions.AbstractUpdateRule:
+        """Update rule of the solver."""
+        return self._update_rule
 
     # ----------------------------------------------------------------------------------------------
     def run(
@@ -477,9 +506,7 @@ class Solver(eqx.Module):
             tensor_field,
             adjacency_data,
             self._vertices,
-            self._use_soft_update,
-            self._softminmax_order,
-            self._softminmax_cutoff,
+            self._update_rule,
         )
         self_update = jnp.expand_dims(old_solution_vector[adjacency_data[0, 0]], axis=-1)
         vertex_update_candidates = jnp.concatenate(

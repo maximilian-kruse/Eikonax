@@ -8,14 +8,9 @@ corresponding solution vector $\mathbf{u}$ obtained from a forward solve. The
 point/adjoint property of the Eikonax solver to evaluate total parametric derivatives.
 
 Classes:
-    PartialDerivatorData: Settings for initialization of partial derivator
     PartialDerivator: Component for computing partial derivatives of the Godunov Update operator
     DerivativeSolver: Main component for obtaining gradients from partial derivatives
 """
-
-from dataclasses import dataclass
-from numbers import Real
-from typing import Annotated
 
 import equinox as eqx
 import jax
@@ -24,29 +19,10 @@ import numpy as np
 import numpy.typing as npt
 import rustworkx as rx
 import scipy.sparse as sp
-from beartype.vale import Is
 from jaxtyping import Float as jtFloat
 from jaxtyping import Int as jtInt
 
-from . import corefunctions, linalg, preprocessing
-
-
-@dataclass
-class PartialDerivatorData:
-    """Settings for initialization of partial derivator.
-
-    See the [Forward Solver](../usage/solve.md) documentation for more detailed explanations.
-
-    Attributes:
-        softminmax_order (int): Order of the the soft minmax function for differentiable
-            transformation of the update parameters
-        softminmax_cutoff (Real): Cut-off in for minmax transformation, beyond which zero
-            sensitivity is assumed.
-    """
-
-    use_soft_update: bool
-    softminmax_order: Annotated[int, Is[lambda x: x > 0]]
-    softminmax_cutoff: Annotated[Real, Is[lambda x: x > 0]]
+from . import corefunctions, linalg, solver
 
 
 # ==================================================================================================
@@ -80,33 +56,29 @@ class PartialDerivator(eqx.Module):
     _vertices: jtFloat[jax.Array, "num_vertices dim"]
     _adjacency_data: jtInt[jax.Array, "num_vertices max_num_adjacent_simplices 4"]
     _initial_site_inds: jtInt[jax.Array, "num_initial_sites"]
-    _use_soft_update: bool
-    _softminmax_order: int
-    _softminmax_cutoff: int
+    _update_rule: corefunctions.AbstractUpdateRule
 
     # ----------------------------------------------------------------------------------------------
     def __init__(
         self,
-        mesh_data: preprocessing.MeshData,
-        derivator_data: PartialDerivatorData,
-        initial_sites: preprocessing.InitialSites,
+        eikonax_solver: solver.Solver,
     ) -> None:
         """Constructor for the partial derivator object.
 
+        Mesh, initial sites and update rule are taken from the solver. The partial derivatives are
+        only consistent with a solution if all three are the same as those used to compute it,
+        which is guaranteed this way.
+
         Args:
-            mesh_data (preprocessing.MeshData): Mesh data object also utilized for the Eikonax
-                solver, contains adjacency data for every vertex.
-            derivator_data (PartialDerivatorData): Settings for initialization of the derivator.
-            initial_sites (preprocessing.InitialSites): Locations and values at source points
+            eikonax_solver (solver.Solver): Eikonax solver that produced the solution to be
+                differentiated.
         """
-        self._num_vertices = mesh_data.num_vertices
-        self._num_simplices = mesh_data.num_simplices
-        self._vertices = mesh_data.vertices
-        self._adjacency_data = mesh_data.adjacency_data
-        self._initial_site_inds = initial_sites.inds
-        self._use_soft_update = derivator_data.use_soft_update
-        self._softminmax_order = derivator_data.softminmax_order
-        self._softminmax_cutoff = derivator_data.softminmax_cutoff
+        self._num_vertices = eikonax_solver.num_vertices
+        self._num_simplices = eikonax_solver.num_simplices
+        self._vertices = eikonax_solver.vertices
+        self._adjacency_data = eikonax_solver.adjacency_data
+        self._initial_site_inds = eikonax_solver.initial_site_inds
+        self._update_rule = eikonax_solver.update_rule
 
     # ----------------------------------------------------------------------------------------------
     def compute_partial_derivatives(
@@ -311,9 +283,7 @@ class PartialDerivator(eqx.Module):
             tensor_field,
             adjacency_data,
             self._vertices,
-            self._use_soft_update,
-            self._softminmax_order,
-            self._softminmax_cutoff,
+            self._update_rule,
         )
         grad_update_solution_candidates, grad_update_parameter_candidates = (
             self._compute_vertex_partial_derivative_candidates(
@@ -416,24 +386,9 @@ class PartialDerivator(eqx.Module):
         solution_values = jnp.array((solution_vector[j], solution_vector[k]))
         edges = corefunctions.compute_edges(i, j, k, self._vertices)
         parameter_tensor = tensor_field[s]
-        if self._use_soft_update:
-            lambda_array = corefunctions.compute_optimal_update_parameters_soft(
-                solution_values,
-                parameter_tensor,
-                edges,
-                self._softminmax_order,
-                self._softminmax_cutoff,
-            )
-        else:
-            lambda_array = corefunctions.compute_optimal_update_parameters_hard(
-                solution_values, parameter_tensor, edges
-            )
+        lambda_array = self._update_rule.update_parameters(solution_values, parameter_tensor, edges)
         lambda_partial_solution, lambda_partial_parameter = self._compute_lambda_grad(
             solution_values, parameter_tensor, edges
-        )
-        lambda_partial_solution = jnp.concatenate((jnp.zeros((2, 2)), lambda_partial_solution))
-        lambda_partial_parameter = jnp.concatenate(
-            (jnp.zeros((2, tensor_dim, tensor_dim)), lambda_partial_parameter)
         )
         grad_update_solution = jnp.zeros((4, 2))
         grad_update_parameter = jnp.zeros((4, tensor_dim, tensor_dim))
@@ -524,28 +479,12 @@ class PartialDerivator(eqx.Module):
             tuple[jax.Array, jax.Array]: Jacobians of the update parameters w.r.t.
                 the solution vector and the parameter tensor
         """
-        if self._use_soft_update:
-            lambda_partial_solution = corefunctions.jac_lambda_soft_solution(
-                solution_values,
-                parameter_tensor,
-                edges,
-                self._softminmax_order,
-                self._softminmax_cutoff,
-            )
-            lambda_partial_parameter = corefunctions.jac_lambda_soft_parameter(
-                solution_values,
-                parameter_tensor,
-                edges,
-                self._softminmax_order,
-                self._softminmax_cutoff,
-            )
-        else:
-            lambda_partial_solution = corefunctions.jac_lambda_hard_solution(
-                solution_values, parameter_tensor, edges
-            )
-            lambda_partial_parameter = corefunctions.jac_lambda_hard_parameter(
-                solution_values, parameter_tensor, edges
-            )
+        lambda_partial_solution = self._update_rule.update_parameters_jacobian_solution(
+            solution_values, parameter_tensor, edges
+        )
+        lambda_partial_parameter = self._update_rule.update_parameters_jacobian_parameter(
+            solution_values, parameter_tensor, edges
+        )
 
         return lambda_partial_solution, lambda_partial_parameter
 
