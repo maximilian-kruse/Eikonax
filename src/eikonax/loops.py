@@ -19,7 +19,7 @@ from abc import abstractmethod
 from collections.abc import Callable
 from numbers import Real
 from pathlib import Path
-from typing import Annotated, final
+from typing import Annotated, final, override
 
 import equinox as eqx
 import jax
@@ -138,6 +138,7 @@ class JittedForLoop(AbstractLoop):
     """JIT-compiled loop with a fixed number of iterations, using `jax.lax.fori_loop`."""
 
     # ----------------------------------------------------------------------------------------------
+    @override
     @eqx.filter_jit
     def run(
         self,
@@ -185,6 +186,7 @@ class JittedWhileLoop(AbstractLoop):
     tolerance: Annotated[Real, Is[lambda x: x > 0]]
 
     # ----------------------------------------------------------------------------------------------
+    @override
     @eqx.filter_jit
     def run(
         self,
@@ -227,6 +229,7 @@ class JittedWhileLoop(AbstractLoop):
         return solution_vector, num_iterations, tolerance
 
     # ----------------------------------------------------------------------------------------------
+    @override
     def check_convergence(self, tolerance: jtFloat[jax.Array, ""]) -> bool:
         """Evaluate if the final tolerance meets the tolerance of the loop, warn if it does not.
 
@@ -259,6 +262,7 @@ class NonJittedWhileLoop(AbstractLoop):
     logger: logs.Logger
 
     # ----------------------------------------------------------------------------------------------
+    @override
     def run(
         self,
         update_function: Callable[[jax.Array], jax.Array],
@@ -279,7 +283,7 @@ class NonJittedWhileLoop(AbstractLoop):
         iteration_counter = 0
         solution_vector = initial_guess
         tolerance = jnp.array(jnp.inf, dtype=initial_guess.dtype)
-        start_time = time.time()
+        start_time = time.perf_counter()
         log_values = {
             "time": logs.LogValue(f"{'Time[s]:':<15}", "<15.3e"),
             "iters": logs.LogValue(f"{'#Iterations:':<15}", "<15.3e"),
@@ -296,7 +300,7 @@ class NonJittedWhileLoop(AbstractLoop):
             if (iteration_counter % self.log_interval == 0) or (
                 iteration_counter == self.max_num_iterations
             ):
-                log_values["time"].value = time.time() - start_time
+                log_values["time"].value = time.perf_counter() - start_time
                 log_values["iters"].value = iteration_counter
                 log_values["tol"].value = tolerance
                 self.logger.log(log_values.values())
@@ -304,6 +308,7 @@ class NonJittedWhileLoop(AbstractLoop):
         return solution_vector, iteration_counter, tolerance
 
     # ----------------------------------------------------------------------------------------------
+    @override
     def check_convergence(self, tolerance: jtFloat[jax.Array, ""]) -> bool:
         """Evaluate if the final tolerance meets the tolerance of the loop, warn if it does not.
 

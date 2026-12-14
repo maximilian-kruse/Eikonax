@@ -31,7 +31,7 @@ Classes:
 """
 
 from abc import abstractmethod
-from typing import final
+from typing import final, override
 
 import equinox as eqx
 import jax
@@ -125,6 +125,7 @@ class LinearScalarMap(AbstractVectorToSimplicesMap):
     """
 
     # ----------------------------------------------------------------------------------------------
+    @override
     def map(
         self,
         simplex_ind: jtInt[jax.Array, ""],
@@ -143,6 +144,7 @@ class LinearScalarMap(AbstractVectorToSimplicesMap):
         return parameter
 
     # ----------------------------------------------------------------------------------------------
+    @override
     def derivative(
         self, simplex_ind: jtInt[jax.Array, ""], _parameters: jtReal[jax.Array, "num_parameters"]
     ) -> tuple[
@@ -252,6 +254,7 @@ class LinearScalarSimplexTensor(AbstractSimplexTensor):
     """
 
     # ----------------------------------------------------------------------------------------------
+    @override
     def assemble(
         self,
         _simplex_ind: jtInt[jax.Array, ""],
@@ -272,6 +275,7 @@ class LinearScalarSimplexTensor(AbstractSimplexTensor):
         return tensor
 
     # ----------------------------------------------------------------------------------------------
+    @override
     def derivative(
         self,
         _simplex_ind: jtInt[jax.Array, ""],
@@ -305,6 +309,7 @@ class InvLinearScalarSimplexTensor(AbstractSimplexTensor):
     """
 
     # ----------------------------------------------------------------------------------------------
+    @override
     def assemble(
         self,
         _simplex_ind: jtInt[jax.Array, ""],
@@ -325,6 +330,7 @@ class InvLinearScalarSimplexTensor(AbstractSimplexTensor):
         return tensor
 
     # ----------------------------------------------------------------------------------------------
+    @override
     def derivative(
         self,
         _simplex_ind: jtInt[jax.Array, ""],
@@ -407,7 +413,7 @@ class TensorField(eqx.Module):
         Returns:
             jax.Array: Global tensor field with shape (num_simplices, dim, dim).
         """
-        parameter_vector = jnp.array(parameter_vector, dtype=jnp.float32)
+        parameter_vector = jnp.asarray(parameter_vector, dtype=jnp.float32)
         vector_to_simplices_global = jax.vmap(self._vector_to_simplices_map.map, in_axes=(0, None))
         simplex_tensor_assembly_global = jax.vmap(self._simplex_tensor.assemble, in_axes=(0, 0))
         simplex_params = vector_to_simplices_global(self._simplex_inds, parameter_vector)
@@ -436,7 +442,7 @@ class TensorField(eqx.Module):
                 $\frac{d\mathbf{M}}{d\mathbf{m}}$ with derivative values of shape
                 (num_simplices, dim, dim, num_parameters_mapped) and associated parameter indices.
         """
-        parameter_vector = jnp.array(parameter_vector)
+        parameter_vector = jnp.asarray(parameter_vector)
         partial_derivative_values, global_parameter_inds = self._assemble_jacobian_global(
             parameter_vector
         )

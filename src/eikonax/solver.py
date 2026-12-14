@@ -197,7 +197,7 @@ class Solver(eqx.Module):
         ):
             raise ValueError("Initial site indices need to be in the range [0, num_vertices-1].")
 
-        tensor_field = jnp.array(tensor_field, dtype=jnp.float32)
+        tensor_field = jnp.asarray(tensor_field, dtype=jnp.float32)
         # The metric needs to be positive definite. Eigenvalues are sorted ascending, and the
         # comparison is False for NaN, which would otherwise spread silently through the solution.
         is_positive_definite = jnp.linalg.eigvalsh(tensor_field)[:, 0] > 0
@@ -222,10 +222,6 @@ class Solver(eqx.Module):
                 UnreachedVerticesWarning,
                 skip_file_prefixes=_INTERNAL_FRAMES,
             )
-        assert solution_vector.shape[0] == self.mesh_data.vertices.shape[0], (
-            f"Solution vector needs to have shape {self.mesh_data.vertices.shape[0]}, "
-            f"but has shape {solution_vector.shape}"
-        )
         solution = Solution(
             values=solution_vector,
             num_iterations=num_iterations,
@@ -247,7 +243,9 @@ class Solver(eqx.Module):
         Returns:
             jax.Array: Initial solution vector
         """
-        initial_guess = jnp.ones(self.mesh_data.num_vertices) * self.solver_data.max_value
+        initial_guess = jnp.full(
+            self.mesh_data.num_vertices, self.solver_data.max_value, dtype=jnp.float32
+        )
         return initial_guess.at[self.initial_sites.inds].set(self.initial_sites.values)
 
     # ----------------------------------------------------------------------------------------------
@@ -290,10 +288,6 @@ class Solver(eqx.Module):
             indices_are_sorted=True,
         )
         global_update = jnp.minimum(solution_vector, vertex_update_candidates)
-        assert global_update.shape == solution_vector.shape, (
-            f"New solution has shape {global_update.shape}, "
-            f"but should have shape {solution_vector.shape}"
-        )
         return global_update
 
 

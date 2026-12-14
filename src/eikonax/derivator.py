@@ -22,6 +22,7 @@ import numpy as np
 import numpy.typing as npt
 import rustworkx as rx
 import scipy.sparse as sp
+import scipy.sparse.linalg as spla
 from jaxtyping import Float as jtFloat
 from jaxtyping import Int as jtInt
 
@@ -136,8 +137,8 @@ class PartialDerivator(eqx.Module):
                 derivative values of all incidences of vertices and adjacent simplices with shape
                 (N_I, d, d), along with vertex and simplex indices.
         """
-        solution_vector = jnp.array(solution_vector, dtype=jnp.float32)
-        tensor_field = jnp.array(tensor_field, dtype=jnp.float32)
+        solution_vector = jnp.asarray(solution_vector, dtype=jnp.float32)
+        tensor_field = jnp.asarray(tensor_field, dtype=jnp.float32)
         partial_derivative_solution, partial_derivative_parameter = (
             self._compute_global_partial_derivatives(
                 solution_vector,
@@ -423,7 +424,7 @@ class DerivativeSolver:
         )
         # Block triangular with unit diagonal: the natural order and diagonal pivots give a
         # factorization without fill-in beyond the (tiny) diagonal blocks
-        self._factorization = sp.linalg.splu(
+        self._factorization = spla.splu(
             self._sparse_system_matrix.tocsc(), permc_spec="NATURAL", diag_pivot_thresh=0.0
         )
 
@@ -516,7 +517,7 @@ class DerivativeSolver:
     # ----------------------------------------------------------------------------------------------
     def _assemble_permutation_matrix(
         self, sparse_partial_update_solution: sp.sparray, num_points: int
-    ) -> sp.csc_matrix:
+    ) -> sp.csc_array:
         r"""Construct permutation matrix $\mathbf{P}$ from the dependency graph of $\mathbf{G}_u$.
 
         Entry $(G_u)_{ij} \neq 0$ means that vertex $i$ is updated from vertex $j$. Vertices are
@@ -534,7 +535,7 @@ class DerivativeSolver:
             num_points (int): Number of vertices
 
         Returns:
-            scipy.sparse.csc_matrix: Permutation matrix $\mathbf{P}$, the row $i$ has its entry
+            scipy.sparse.csc_array: Permutation matrix $\mathbf{P}$, the row $i$ has its entry
                 in the column of the vertex at position $i$ of the ordering
         """
         coo = sparse_partial_update_solution.tocoo()
@@ -550,7 +551,7 @@ class DerivativeSolver:
             order = np.asarray(rx.topological_sort(graph), dtype=np.int64)
         else:
             order = self._order_by_components(components, sources, targets, num_points)
-        sparse_permutation_matrix = sp.csc_matrix(
+        sparse_permutation_matrix = sp.csc_array(
             (np.ones(num_points, dtype=np.float32), (np.arange(num_points), order)),
             shape=(num_points, num_points),
         )
@@ -606,7 +607,7 @@ class DerivativeSolver:
         self,
         sparse_partial_update_solution: sp.sparray,
         num_points: int,
-    ) -> sp.csc_matrix:
+    ) -> sp.csc_array:
         r"""Assemble system matrix $\bar{\mathbf{A}}$ for gradient solver.
 
         Before invoking this method, the permutation matrix $\mathbf{P}$ must be initialized.
@@ -619,11 +620,11 @@ class DerivativeSolver:
                 the identity matrix and shape the final system matrix.
 
         Returns:
-            scipy.sparse.csc_matrix: Permuted system matrix
+            scipy.sparse.csc_array: Permuted system matrix
                 $\bar{\mathbf{A}} = \mathbf{P}(\mathbf{I} - \mathbf{G}_u)^T\mathbf{P}^T$
         """
         sparse_partial_update_solution = sparse_partial_update_solution.tocsc().astype(np.float32)
-        sparse_identity_matrix = sp.identity(num_points, dtype=np.float32, format="csc")
+        sparse_identity_matrix = sp.eye_array(num_points, dtype=np.float32, format="csc")
         sparse_system_matrix = sparse_identity_matrix - sparse_partial_update_solution
         sparse_system_matrix = (
             self._sparse_permutation_matrix
@@ -635,13 +636,13 @@ class DerivativeSolver:
 
     # ----------------------------------------------------------------------------------------------
     @property
-    def sparse_system_matrix(self) -> sp.csc_matrix:
+    def sparse_system_matrix(self) -> sp.csc_array:
         r"""Get system matrix $\bar{\mathbf{A}}\in\mathbb{R}^{{N_V}\times {N_V}}$."""
         return self._sparse_system_matrix
 
     # ----------------------------------------------------------------------------------------------
     @property
-    def sparse_permutation_matrix(self) -> sp.csc_matrix:
+    def sparse_permutation_matrix(self) -> sp.csc_array:
         r"""Get permutation matrix $\mathbf{P}\in\mathbb{R}^{{N_V}\times {N_V}}$."""
         return self._sparse_permutation_matrix
 

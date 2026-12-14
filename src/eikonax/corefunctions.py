@@ -22,7 +22,7 @@ Functions:
 
 from abc import abstractmethod
 from numbers import Real
-from typing import Annotated, final
+from typing import Annotated, final, override
 
 import equinox as eqx
 import jax
@@ -296,6 +296,7 @@ class HardUpdateRule(AbstractUpdateRule):
     The boundary values $0$ and $1$ are always candidates.
     """
 
+    @override
     def update_parameters(
         self,
         solution_values: jtFloat[jax.Array, "2"],
@@ -346,6 +347,7 @@ class SoftUpdateRule(AbstractUpdateRule):
     order: Annotated[int, Is[lambda x: x > 0]]
     cutoff: Annotated[Real, Is[lambda x: x > 0]]
 
+    @override
     def update_parameters(
         self,
         solution_values: jtFloat[jax.Array, "2"],

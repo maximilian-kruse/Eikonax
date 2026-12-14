@@ -107,3 +107,10 @@ def test_derivative_solver_rejects_right_hand_side_of_wrong_shape(method_name, s
 def test_derivative_solver_rejects_non_square_matrix():
     with pytest.raises(ValueError, match=r"square matrix.*\(4, 3\)"):
         derivator.DerivativeSolver(sp.coo_array(np.ones((4, 3))))
+
+
+# --------------------------------------------------------------------------------------------------
+def test_derivative_solver_matrices_are_sparse_arrays():
+    derivative_solver = derivator.DerivativeSolver(sp.coo_array(np.array([[0, 0], [0.5, 0.0]])))
+    assert isinstance(derivative_solver.sparse_system_matrix, sp.csc_array)
+    assert isinstance(derivative_solver.sparse_permutation_matrix, sp.csc_array)
