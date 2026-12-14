@@ -105,7 +105,7 @@ given parameter vector $\mathbf{m}$ and associated solution $\mathbf{u}$, the
 partial derivatives $\mathbf{G}_u$ and $\mathbf{G}_M$ of the global update operator in the
 [iterative solver][eikonax.solver.Solver]. This can be done with the
 [`PartialDerivator`][eikonax.derivator.PartialDerivator] object. It is constructed from the
-[forward solver](./solve.md) and takes mesh, initial sites and update rule from it.
+[forward solver](./solve.md) and takes mesh, initial values and update rule from it.
 
 !!! note
     The derivatives are only consistent with the solution if all three are the same for the

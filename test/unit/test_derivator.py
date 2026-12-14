@@ -84,7 +84,7 @@ def test_partial_derivator_takes_configuration_from_solver(mesh_small):
 
     assert eikonax_derivator.update_rule is update_rule
     assert eikonax_derivator.mesh_data is eikonax_solver.mesh_data
-    assert eikonax_derivator.initial_sites is eikonax_solver.initial_sites
+    np.testing.assert_array_equal(eikonax_derivator.initial_guess, eikonax_solver.initial_guess())
     tensor_field = jnp.broadcast_to(jnp.identity(2), (simplices.shape[0], 2, 2))
     solution = eikonax_solver.run(tensor_field).values
     partial_solution, _ = eikonax_derivator.compute_partial_derivatives(solution, tensor_field)

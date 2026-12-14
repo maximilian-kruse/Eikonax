@@ -115,6 +115,7 @@ class Solver(eqx.Module):
 
     Methods:
         run: Main interface for Eikonax runs.
+        initial_guess: Initial solution vector of the iteration.
     """
 
     # Equinox modules are data classes, so specify attributes on class level
@@ -171,11 +172,8 @@ class Solver(eqx.Module):
             raise ValueError("Initial site indices need to be in the range [0, num_vertices-1].")
 
         tensor_field = jnp.array(tensor_field, dtype=jnp.float32)
-        initial_guess = jnp.ones(self.mesh_data.vertices.shape[0]) * self.solver_data.max_value
-        initial_guess = initial_guess.at[self.initial_sites.inds].set(self.initial_sites.values)
-
         solution_vector, num_iterations, tolerance = self.solver_data.loop.run(
-            _GlobalUpdate(self, tensor_field), initial_guess
+            _GlobalUpdate(self, tensor_field), self.initial_guess()
         )
         converged = self.solver_data.loop.check_convergence(tolerance)
         assert solution_vector.shape[0] == self.mesh_data.vertices.shape[0], (
@@ -189,6 +187,21 @@ class Solver(eqx.Module):
             converged=converged,
         )
         return solution
+
+    # ----------------------------------------------------------------------------------------------
+    def initial_guess(self) -> jtFloat[jax.Array, "num_vertices"]:
+        """Initial solution vector of the iteration.
+
+        All vertices start at `max_value`, except for the initial sites, which start at their
+        initial values. As updates can only lower a value, a vertex that has exactly its initial
+        value after a run was never updated by its neighbors, see
+        [`PartialDerivator`][eikonax.derivator.PartialDerivator].
+
+        Returns:
+            jax.Array: Initial solution vector
+        """
+        initial_guess = jnp.ones(self.mesh_data.num_vertices) * self.solver_data.max_value
+        return initial_guess.at[self.initial_sites.inds].set(self.initial_sites.values)
 
     # ----------------------------------------------------------------------------------------------
     @eqx.filter_jit

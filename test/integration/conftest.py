@@ -152,6 +152,13 @@ DERIVATIVE_CASES = {
     "jittered-hard-two_parameters": DerivativeCase(
         "jittered", False, "two_parameters", ((0, 12), (0.0, 0.3))
     ),
+    # The second site starts far above its travel time from the first, and is lowered by its wave
+    "jittered-hard-lowered_site": DerivativeCase(
+        "jittered", False, "inverse_scalar", ((0, 1), (0.0, 5.0))
+    ),
+    "jittered-soft-lowered_site": DerivativeCase(
+        "jittered", True, "inverse_scalar", ((0, 1), (0.0, 5.0))
+    ),
     "jittered-large-high_contrast": DerivativeCase(
         "jittered", True, "inverse_scalar", ((0, 27), (0.0, 0.2)), 8, (0.2, 3.0)
     ),

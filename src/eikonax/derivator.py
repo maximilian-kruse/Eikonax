@@ -24,6 +24,9 @@ from jaxtyping import Int as jtInt
 
 from . import corefunctions, linalg, preprocessing, solver
 
+# Relative tolerance for identifying vertices that still have their initial value
+_UNCHANGED_TOLERANCE = 1e-6
+
 
 # ==================================================================================================
 class PartialDerivator(eqx.Module):
@@ -39,10 +42,17 @@ class PartialDerivator(eqx.Module):
     computational mesh. Atomic functions on the vertex level are differentiated with Jax.
 
     !!! info
-        For the computation of the derivatives, so-called 'self-updates' are disabled. These updates
-        occur when a vertex does not receive a lower update value from any direction than the value
-        it currently has. At the correct solution point, this case cannot occur due to the causality
-        of the update stencil.
+        The update of a vertex is the minimum of its current value and the candidates from its
+        adjacent triangles. For the computation of the derivatives, this 'self-update' is disabled,
+        so only the candidates are differentiated. This is correct for every vertex that was
+        updated by its neighbors, as its value is the minimum candidate, and it only depends on the
+        solution at other vertices (causality). It is not correct for vertices that were *never*
+        updated, as they keep their initial value, see
+        [`Solver.initial_guess`][eikonax.solver.Solver.initial_guess]. These are the initial sites
+        that no other wave has lowered, and the vertices that are not reached from any initial
+        site, e.g., in a disconnected part of the mesh. Their values are constants, so all
+        derivatives of their updates are set to zero. An initial site that is lowered by the wave
+        of another site is treated as a normal vertex.
 
     Methods:
         compute_partial_derivatives: Compute the partial derivatives of the Godunov update operator
@@ -52,7 +62,7 @@ class PartialDerivator(eqx.Module):
 
     # Equinox modules are data classes, so we need to specify attributes on class level
     mesh_data: preprocessing.MeshData
-    initial_sites: preprocessing.InitialSites
+    initial_guess: jtFloat[jax.Array, "num_vertices"]
     update_rule: corefunctions.AbstractUpdateRule
 
     # ----------------------------------------------------------------------------------------------
@@ -62,16 +72,16 @@ class PartialDerivator(eqx.Module):
     ) -> None:
         """Constructor for the partial derivator object.
 
-        Mesh, initial sites and update rule are taken from the solver. The partial derivatives are
-        only consistent with a solution if all three are the same as those used to compute it,
-        which is guaranteed this way.
+        Mesh, initial solution vector and update rule are taken from the solver. The partial
+        derivatives are only consistent with a solution if all three are the same as those used to
+        compute it, which is guaranteed this way.
 
         Args:
             eikonax_solver (solver.Solver): Eikonax solver that produced the solution to be
                 differentiated.
         """
         self.mesh_data = eikonax_solver.mesh_data
-        self.initial_sites = eikonax_solver.initial_sites
+        self.initial_guess = eikonax_solver.initial_guess()
         self.update_rule = eikonax_solver.solver_data.update_rule
 
     # ----------------------------------------------------------------------------------------------
@@ -207,8 +217,8 @@ class PartialDerivator(eqx.Module):
         triangles, so that its derivatives w.r.t. these local inputs can be obtained with
         automatic differentiation of the sum of all vertex updates, without mixing contributions of
         different vertices. The result is sparse by construction: one derivative per incidence.
-        Vertices with a fixed initial value do not depend on other vertices or tensors, so their
-        derivatives are zero.
+        Vertices that were never updated keep their initial value and do not depend on other
+        vertices or tensors, so their derivatives are zero.
         If several candidates attain the minimum, the derivative is split equally among them, as the
         minimum is not differentiable in that case.
 
@@ -247,13 +257,18 @@ class PartialDerivator(eqx.Module):
         partial_derivative_solution, partial_derivative_parameter = jax.grad(
             sum_of_vertex_updates, argnums=(0, 1)
         )(solution_values, parameter_tensors)
-        # Vertices with a fixed initial value do not depend on any other vertex or tensor
-        is_initial_site = jnp.isin(vertex_inds, self.initial_sites.inds)
+        # Vertices that were never updated keep their initial value, and do not depend on any other
+        # vertex or tensor. The initial value is compared with a small tolerance, so that solution
+        # vectors that went through a type conversion are handled as well.
+        is_unchanged = jnp.abs(solution_vector - self.initial_guess) <= _UNCHANGED_TOLERANCE * (
+            jnp.maximum(1.0, jnp.abs(self.initial_guess))
+        )
+        is_unchanged = is_unchanged[vertex_inds]
         partial_derivative_solution = jnp.where(
-            is_initial_site[:, None], 0.0, partial_derivative_solution
+            is_unchanged[:, None], 0.0, partial_derivative_solution
         )
         partial_derivative_parameter = jnp.where(
-            is_initial_site[:, None, None], 0.0, partial_derivative_parameter
+            is_unchanged[:, None, None], 0.0, partial_derivative_parameter
         )
         return partial_derivative_solution, partial_derivative_parameter
 

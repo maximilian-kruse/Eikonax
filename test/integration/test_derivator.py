@@ -274,3 +274,86 @@ def test_soft_update_partial_derivatives_include_update_parameter_sensitivity(or
         rtol=0,
         atol=1e-4,
     )
+
+
+# ==================================================================================================
+# Vertices that keep their initial value are constants, all other vertices are updated by their
+# neighbors. Initial sites are only constants as long as no other wave lowers them.
+@pytest.mark.parametrize("case_name", ["jittered-hard-lowered_site", "jittered-soft-lowered_site"])
+def test_initial_site_lowered_by_other_site_is_differentiated_like_other_vertices(
+    derivative_setup_factory, case_name
+):
+    setup = derivative_setup_factory(case_name, 0)
+    initial_values = setup.case.initial_sites[1]
+    assert setup.solution_vector[1] < 0.1 * initial_values[1]  # lowered, the test is meaningful
+    assert setup.solution_vector[0] == initial_values[0]  # the other site keeps its value
+    partial_solution = setup.partial_derivative_solution.tocsr()
+    # Convex combination of the two other vertices of the triangle, weights sum to one
+    np.testing.assert_allclose(partial_solution[1].sum(), 1.0, rtol=1e-5)
+    assert partial_solution[0].nnz == 0
+
+
+# --------------------------------------------------------------------------------------------------
+def _two_disconnected_squares() -> tuple[np.ndarray, np.ndarray]:
+    vertices, simplices = preprocessing.create_test_mesh((0, 1), (0, 1), 4, 4)
+    shifted_vertices = vertices + np.array([3.0, 0.0])
+    return (
+        np.vstack((vertices, shifted_vertices)),
+        np.vstack((simplices, simplices + vertices.shape[0])),
+    )
+
+
+def test_derivatives_for_mesh_with_vertices_not_reached_by_any_initial_site():
+    """The unreached part stays at `max_value`, it is constant and must not make a singular system.
+
+    Without special treatment, the rows of G_u of the unreached vertices are convex combinations of
+    each other, and I - G_u is singular on this part.
+    """
+    vertices, simplices = _two_disconnected_squares()
+    num_unreached = vertices.shape[0] // 2
+    tensor_field = tensorfield.TensorField(
+        simplices.shape[0],
+        tensorfield.LinearScalarMap(),
+        tensorfield.InvLinearScalarSimplexTensor(dimension=2),
+    )
+    solver_data = solver.SolverData(
+        loop=loops.JittedWhileLoop(max_num_iterations=1000, tolerance=1e-8),
+        max_value=1000,
+        update_rule=corefunctions.HardUpdateRule(),
+    )
+    eikonax_solver = solver.Solver(
+        preprocessing.MeshData(vertices=vertices, simplices=simplices),
+        solver_data,
+        preprocessing.InitialSites(inds=(0,), values=(0.0,)),
+    )
+    rng = np.random.default_rng(seed=0)
+    parameter_vector = rng.uniform(0.5, 1.5, simplices.shape[0]).astype(np.float32)
+    parameter_field = tensor_field.assemble_field(parameter_vector)
+    solution = eikonax_solver.run(parameter_field)
+    np.testing.assert_array_equal(solution.values[-num_unreached:], 1000)
+
+    partial_solution, partial_tensor = derivator.PartialDerivator(
+        eikonax_solver
+    ).compute_partial_derivatives(solution.values, parameter_field)
+    partial_parameter = linalg.contract_derivative_tensors(
+        partial_tensor, tensor_field.assemble_jacobian(parameter_vector)
+    )
+    derivative_solver = derivator.DerivativeSolver(linalg.convert_to_scipy_sparse(partial_solution))
+    eikonax_jacobian = derivator.compute_eikonax_jacobian(
+        derivative_solver, linalg.convert_to_scipy_sparse(partial_parameter)
+    )
+
+    assert np.all(np.isfinite(eikonax_jacobian))
+    assert np.abs(eikonax_jacobian).max() < 100  # garbage from a singular system is of order 1e8
+    np.testing.assert_array_equal(eikonax_jacobian[-num_unreached:], 0)  # constants
+    finite_diff_jacobian = finitediff.compute_fd_jacobian(
+        eikonax_solver=eikonax_solver,
+        tensor_field=tensor_field,
+        stencil=finitediff.finite_diff_1_central,
+        eval_point=parameter_vector,
+        step_width=1e-3,
+    )
+    relative_error = np.linalg.norm(finite_diff_jacobian - eikonax_jacobian) / np.linalg.norm(
+        eikonax_jacobian
+    )
+    assert relative_error < 1e-3

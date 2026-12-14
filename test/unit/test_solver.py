@@ -1,4 +1,5 @@
 import jax.numpy as jnp
+import numpy as np
 import pytest
 
 from eikonax import corefunctions, loops, preprocessing, solver
@@ -52,3 +53,12 @@ def test_run_rejects_initial_sites_out_of_range(mesh_data, tensor_field, index):
     eikonax_solver = solver.Solver(mesh_data, _solver_data(), initial_sites)
     with pytest.raises(ValueError, match="Initial site indices"):
         eikonax_solver.run(tensor_field)
+
+
+# --------------------------------------------------------------------------------------------------
+def test_initial_guess_is_max_value_with_initial_values_at_sites(mesh_data):
+    initial_sites = preprocessing.InitialSites(inds=(1, 3), values=(0.25, 0.5))
+    eikonax_solver = solver.Solver(mesh_data, _solver_data(max_value=7), initial_sites)
+    expected = np.full(mesh_data.num_vertices, 7.0)
+    expected[[1, 3]] = (0.25, 0.5)
+    np.testing.assert_array_equal(eikonax_solver.initial_guess(), expected)
