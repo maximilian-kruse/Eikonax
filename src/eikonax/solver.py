@@ -131,6 +131,11 @@ class Solver(eqx.Module):
     the [`corefunctions`][eikonax.corefunctions] module. The iteration over this update is
     delegated to the loop object in the solver settings, see the [`loops`][eikonax.loops] module.
 
+    !!! info "Precision"
+        Eikonax computes in single precision (`float32`) by design. Inputs are converted, and the
+        solution values and all derivatives are `float32`, also if the `jax_enable_x64` flag of JAX
+        is set. Double precision is not supported.
+
     Attributes:
         mesh_data (preprocessing.MeshData): Vertex-based mesh data.
         solver_data (SolverData): Settings for the solver.

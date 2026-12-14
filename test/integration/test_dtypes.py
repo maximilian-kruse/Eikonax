@@ -1,3 +1,4 @@
+import jax
 import numpy as np
 
 from eikonax import (
@@ -53,3 +54,28 @@ def test_float64_input_is_processed_in_package_precision(mesh_small):
     assert partial_tensor.derivative_values.dtype == np.float32
     assert partial_parameter.values.dtype == np.float32
     assert linalg.convert_to_scipy_sparse(partial_solution).dtype == np.float32
+
+
+def test_enabling_x64_does_not_change_the_precision_of_the_results(mesh_small):
+    """Eikonax computes in single precision, whatever the default dtype of JAX is."""
+    vertices, simplices, _ = mesh_small
+    solver_data = solver.SolverData(
+        loop=loops.JittedWhileLoop(max_num_iterations=100, tolerance=1e-6),
+        max_value=1000,
+        update_rule=corefunctions.HardUpdateRule(),
+    )
+    with jax.enable_x64(True):
+        eikonax_solver = solver.Solver(
+            preprocessing.MeshData(vertices=vertices, simplices=simplices),
+            solver_data,
+            preprocessing.InitialSites(inds=(0,), values=(0.0,)),
+        )
+        tensor_field = np.broadcast_to(np.identity(2), (simplices.shape[0], 2, 2))
+        solution = eikonax_solver.run(tensor_field)
+        partial_solution, partial_tensor = derivator.PartialDerivator(
+            eikonax_solver
+        ).compute_partial_derivatives(solution.values, tensor_field)
+    assert eikonax_solver.initial_guess().dtype == np.float32
+    assert solution.values.dtype == np.float32
+    assert partial_solution.values.dtype == np.float32
+    assert partial_tensor.derivative_values.dtype == np.float32

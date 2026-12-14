@@ -33,8 +33,9 @@ $$
 We generate that field with through a couple of simple `numpy` operations. The coordinate $\mathbf{x}_i$ for each mesh simples $i$ is set as the center of the respective simplex.
 ```py
 simplex_centers = np.mean(vertices[simplices], axis=1)
-inv_speed_values = \
-    1 / (1 + 10 * np.exp(-50 * np.linalg.norm(simplex_centers - np.array([[0.65, 0.65]]), axis=-1) ** 2))
+inv_speed_values = 1 / (
+    1 + 10 * np.exp(-50 * np.linalg.norm(simplex_centers - np.array([[0.65, 0.65]]), axis=-1) ** 2)
+)
 tensor_field = np.repeat(np.identity(2)[np.newaxis, :, :], simplices.shape[0], axis=0)
 tensor_field = np.einsum("i,ijk->ijk", inv_speed_values, tensor_field)
 ```
@@ -99,6 +100,9 @@ The above data class requires some further elaboration, which we give in the fol
 
     !!! info
         The same update rule has to be used for the [`PartialDerivator`][eikonax.derivator.PartialDerivator] when computing derivatives of the solution. The [`PartialDerivator`][eikonax.derivator.PartialDerivator] takes it from the solver.
+
+!!! info "Precision"
+    Eikonax computes in single precision (`float32`) by design. Inputs are converted, and the solution values and all derivatives are `float32`, also if the `jax_enable_x64` flag of JAX is set. Double precision is not supported.
 
 ## Initialization and Run
 We can now initialize the Eikonax [`Solver`][eikonax.solver.Solver] object and invoke its [`run`][eikonax.solver.Solver.run] method,
