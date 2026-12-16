@@ -50,23 +50,26 @@ Further environments exist for the documentation (`docs`), the notebooks (`examp
 ::::{grid} 1 1 3 3
 :gutter: 3
 
-:::{grid-item-card} Forward Solver
+:::{grid-item-card} {octicon}`rocket;1.4em;card-icon` Forward Solver
 :link: tutorials/forward_solver
 :link-type: doc
+:class-card: eikonax-card
 
 Set up Eikonax and solve the eikonal equation on a triangulated domain.
 :::
 
-:::{grid-item-card} Parametric Derivatives
+:::{grid-item-card} {octicon}`graph;1.4em;card-icon` Parametric Derivatives
 :link: tutorials/parametric_derivatives
 :link-type: doc
+:class-card: eikonax-card
 
 Differentiate the solver with respect to the tensor field parameters.
 :::
 
-:::{grid-item-card} API Reference
+:::{grid-item-card} {octicon}`code-square;1.4em;card-icon` API Reference
 :link: api/index
 :link-type: doc
+:class-card: eikonax-card
 
 Detailed descriptions of all classes and functions in Eikonax.
 :::
