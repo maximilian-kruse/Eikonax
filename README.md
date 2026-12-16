@@ -27,11 +27,11 @@ git clone https://github.com/maximilian-kruse/Eikonax.git
 cd Eikonax
 pixi install
 ```
-For a first example, see the [Forward Solver](https://maximilian-kruse.github.io/Eikonax/usage/solve/) tutorial. Further notebooks are available under [`examples`](https://github.com/maximilian-kruse/Eikonax/tree/main/examples).
+For a first example, see the [Forward Solver](https://github.com/maximilian-kruse/Eikonax/blob/main/examples/forward_solver.ipynb) tutorial notebook. Further notebooks are available under [`examples`](https://github.com/maximilian-kruse/Eikonax/tree/main/examples).
 
 ## Documentation
 
-The [documentation](https://maximilian-kruse.github.io/Eikonax/) covers the theoretical background, usage tutorials, GPU setup, development workflow and the API reference.
+The [documentation](https://maximilian-kruse.github.io/Eikonax/) covers the theoretical background, GPU setup, development workflow and the API reference.
 
 ## License
 

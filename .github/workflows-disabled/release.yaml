@@ -25,22 +25,11 @@ jobs:
         uses: actions/checkout@v4
         with:
           fetch-depth: 0
-      - name: Install uv
-        id: setup-uv
-        uses: astral-sh/setup-uv@v5
-        with:
-          enable-cache: true
-      - name: Install dependencies
-        id: install-deps
-        run: uv lock && uv sync --python 3.14 --group docs --group dev
-      - name: Create changelog
-        id: create-changelog
-        run: uv run git-cliff --latest --strip all --output ${{ github.workspace }}/changelog.md
       - name: Create release
         id: create-release
         uses: softprops/action-gh-release@v2
         with:
-          body_path: ${{ github.workspace }}/changelog.md
+          generate_release_notes: true
 
   # Publish to PyPI
   publish-pypi:

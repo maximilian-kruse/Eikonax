@@ -61,18 +61,13 @@ and run them on all files with `pixi run pre-commit run --all-files`.
 
 ## Documentation
 
-#### Usage
-
-Under Usage, we provide walkthroughs of the functionalities of Eikonax.
-The [Forward Solver](usage/solve.md) tutorial explains in detail how to set up Eikonax for solving the Eikonal equation. [Parametric Derivatives](usage/derivatives.md) demonstrates how to differentiate the solver, given a computed forward solution.
-
 #### API Reference
 
 The API reference contains detailed explanations of all software components of Eikonax, and how to use them.
 
 #### Examples
 
-We provide [runnable examples](https://github.com/maximilian-kruse/Eikonax/tree/main/examples) in our Github repository.
+We provide tutorials as Jupyter notebooks in our Github repository. The [Forward Solver](https://github.com/maximilian-kruse/Eikonax/blob/main/examples/forward_solver.ipynb) notebook explains in detail how to set up Eikonax for solving the eikonal equation. [Parametric Derivatives](https://github.com/maximilian-kruse/Eikonax/blob/main/examples/parametric_derivatives.ipynb) demonstrates how to differentiate the solver, given a computed forward solution.
 
 ## License
 

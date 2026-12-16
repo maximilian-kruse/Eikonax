@@ -45,7 +45,8 @@ class UnreachedVerticesWarning(UserWarning):
 class SolverData:
     """Settings for the initialization of the Eikonax Solver.
 
-    See the [Forward Solver](../usage/solve.md) documentation for more detailed explanations.
+    See the [tutorial notebooks](https://github.com/maximilian-kruse/Eikonax/tree/main/examples)
+    for more detailed explanations.
 
     Args:
         loop (loops.AbstractLoop): Loop over the global update operator, with its own settings. One
@@ -69,7 +70,8 @@ class SolverData:
 class Solution:
     """Eikonax solution object, returned by the solver.
 
-    See the [Forward Solver](../usage/solve.md) documentation for more detailed explanations.
+    See the [tutorial notebooks](https://github.com/maximilian-kruse/Eikonax/tree/main/examples)
+    for more detailed explanations.
 
     Args:
         values (jax.Array): Actual solution vector.

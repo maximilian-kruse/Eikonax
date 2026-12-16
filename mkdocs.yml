@@ -115,9 +115,6 @@ extra_css:
 # -- Navigation ------------------------------------------------------------------------------------
 nav:
   - Getting Started: index.md
-  - Usage:
-      - Forward Solver: usage/solve.md
-      - Parametric Derivatives: usage/derivatives.md
   - API Reference:
       - Solver: api/solver.md
       - Loops: api/loops.md
