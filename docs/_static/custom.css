@@ -18,33 +18,34 @@ html[data-theme="dark"] {
 
 /* Landing page cards */
 html[data-theme="light"] {
-  --eikonax-accent: #2563b0;
+  --eikonax-card-accent: #c3c8cf;
+  --eikonax-card-text: #6b7280;
 }
 
 html[data-theme="dark"] {
-  --eikonax-accent: #6aa5e8;
+  --eikonax-card-accent: #555b63;
+  --eikonax-card-text: #a0a6ae;
 }
 
 .sd-card.eikonax-card {
   border: 1px solid var(--pst-color-border);
-  border-top: 4px solid var(--eikonax-accent);
+  border-top: 4px solid var(--eikonax-card-accent);
   transition: transform 0.15s ease, box-shadow 0.15s ease;
 }
 
 .sd-card.eikonax-card:hover {
   transform: translateY(-3px);
-  border-color: var(--eikonax-accent);
-  box-shadow: 0 6px 18px rgb(37 99 176 / 0.25);
+  box-shadow: 0 6px 18px rgb(0 0 0 / 0.15);
 }
 
 .eikonax-card .sd-card-title {
   display: flex;
   align-items: center;
   gap: 0.5rem;
-  color: var(--eikonax-accent);
+  color: var(--eikonax-card-text);
   font-size: 1.1rem;
 }
 
 .eikonax-card .card-icon {
-  color: var(--eikonax-accent);
+  color: var(--eikonax-card-text);
 }
