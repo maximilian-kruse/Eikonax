@@ -1,13 +1,9 @@
 """Custom logging, based on Python's built-in logger.
 
-!!! info
+.. admonition:: Info
+
     Logging can only be used for non-jitted solver loops, it is thus only recommended for
     exploratory runs on small test problems
-
-Classes:
-    LoggerSettings: Data class for logger settings
-    LogValue: Data class for log values
-    Logger: Custom logger class
 """
 
 import logging
@@ -55,18 +51,12 @@ class Logger:
     This class is a minimal wrapper around the Python logger class. It provides handles for logging
     to the console or a file, depending on the user settings. Each instance owns its Python logger,
     so that several loggers, e.g., with different logfiles, do not interfere. The class's main
-    interface is the [`log`][eikonax.logs.Logger.log] method, which takes a list of
-    [`LogValue`][eikonax.logs.LogValue] objects and logs them with the given values and string
+    interface is the :meth:`~eikonax.logs.Logger.log` method, which takes a list of
+    :class:`~eikonax.logs.LogValue` objects and logs them with the given values and string
     formats.
 
     A logfile stays open as long as the logger exists. It is closed by `close`, or at the latest
     when the logger is garbage-collected. After closing, the logger is silent.
-
-    Methods:
-        log: Log the values in the log_values list
-        header: Log the header of the log table
-        info: Log a message to the console and/or logfile
-        close: Close the logfile and release all handlers
     """
 
     # ----------------------------------------------------------------------------------------------
