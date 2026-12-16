@@ -3,31 +3,24 @@ r"""Composable and differentiable parameter tensor fields.
 This module provides ABCs and implementations for the creation of differentiable parameter fields
 used in Eikonax. Recall that for the Eikonax solver, and particularly parametric derivatives, we
 require an input tensor field
-$\mathbf{M}: \mathbb{R}^M \times \mathbb{N}_0 \to \mathbb{S}_+^{d\times d}$. This means that the
-tensor field is a mapping $\mathbf{M}(\mathbf{m},s)$ that assigns, given a global parameter vector
-$\mathbf{m}$, an s.p.d tensor to every simplex $s$ in the mesh. To allow for sufficient flexibility
-in the choice of tensor field, we implement it as a composition of two main components.
+:math:`\mathbf{M}: \mathbb{R}^M \times \mathbb{N}_0 \to \mathbb{S}_+^{d\times d}`. This means that
+the tensor field is a mapping :math:`\mathbf{M}(\mathbf{m},s)` that assigns, given a global
+parameter vector :math:`\mathbf{m}`, an s.p.d tensor to every simplex :math:`s` in the mesh. To
+allow for sufficient flexibility in the choice of tensor field, we implement it as a composition of
+two main components.
 
-1. [`AbstractVectorToSimplicesMap`][eikonax.tensorfield.AbstractVectorToSimplicesMap] provides the
-    interface for a mapping from the global parameter vector $\mathbf{m}$ to the local parameter
-    values $\mathbf{m}_s$ required to assemble the tensor $\mathbf{M}_s$ for simplex $s$.
-2. [`AbstractSimplexTensor`][eikonax.tensorfield.AbstractSimplexTensor] provides the interface for
-    the assembly of the local tensor $\mathbf{M}_s$, given the local contributions $\mathbf{m}_s$
-    and a simplex s.
+1. :class:`~eikonax.tensorfield.AbstractVectorToSimplicesMap` provides the interface for a mapping
+    from the global parameter vector :math:`\mathbf{m}` to the local parameter values
+    :math:`\mathbf{m}_s` required to assemble the tensor :math:`\mathbf{M}_s` for simplex :math:`s`.
+
+2. :class:`~eikonax.tensorfield.AbstractSimplexTensor` provides the interface for the assembly of
+    the local tensor :math:`\mathbf{M}_s`, given the local contributions :math:`\mathbf{m}_s` and a
+    simplex s.
 
 Concrete implementations of both components are used to initialize the
-[`TensorField`][eikonax.tensorfield.TensorField] object, which vectorizes and differentiates them
-using JAX, to provide the mapping $\mathbf{M}(\mathbf{m})$ and its Jacobian tensor
-$\frac{d \mathbf{M}}{d \mathbf{m}}$.
-
-Classes:
-    AbstractVectorToSimplicesMap: ABC interface contract for vector-to-simplices maps
-    LinearScalarMap: Simple one-to-one map from global to simplex parameters
-    AbstractSimplexTensor: ABC interface contract for assembly of the tensor field
-    LinearScalarSimplexTensor: SimplexTensor implementation relying on one parameter per simplex
-    InvLinearScalarSimplexTensor: SimplexTensor implementation with the inverse of one parameter per
-        simplex
-    TensorField: Tensor field component
+:class:`~eikonax.tensorfield.TensorField` object, which vectorizes and differentiates them
+using JAX, to provide the mapping :math:`\mathbf{M}(\mathbf{m})` and its Jacobian tensor
+:math:`\frac{d \mathbf{M}}{d \mathbf{m}}`.
 """
 
 from abc import abstractmethod
@@ -52,10 +45,6 @@ class AbstractVectorToSimplicesMap(eqx.Module):
     The `map` method is responsible for returning the relevant parameters for a given simplex from
     the global parameter vector. The `derivative` method computes the derivative of the mapping with
     respect to the global parameters.
-
-    Methods:
-        map: Interface for vector-to-simplex mapping
-        derivative: Interface for vector-to-simplex mapping derivative
     """
 
     # ----------------------------------------------------------------------------------------------
@@ -93,7 +82,7 @@ class AbstractVectorToSimplicesMap(eqx.Module):
         r"""Interface for vector-to-simplex mapping derivative.
 
         The derivative of the simplex mapping for a given `simplex_ind` is a `num_parameters_local`
-        $\times$ `num_parameters` Jacobian matrix, where the only non-zero entries are in the
+        :math:`\times` `num_parameters` Jacobian matrix, where the only non-zero entries are in the
         columns corresponding to the values in the global parameter that are used for the current
         simplex. The corresponding entries are typically identical to one. This method returns
         the Jacobian matrix in a sparse representation: one array with matrix values and one
@@ -109,8 +98,8 @@ class AbstractVectorToSimplicesMap(eqx.Module):
 
         Returns:
             tuple[jax.Array, jax.Array]: Jacobian matrix values and corresponding global parameter
-                indices. First array has shape (num_parameters_local, num_parameters_mapped),
-                second array has shape (num_parameters_mapped,).
+            indices. First array has shape (num_parameters_local, num_parameters_mapped),
+            second array has shape (num_parameters_mapped,).
         """
         raise NotImplementedError
 
@@ -120,8 +109,8 @@ class AbstractVectorToSimplicesMap(eqx.Module):
 class LinearScalarMap(AbstractVectorToSimplicesMap):
     r"""Simple one-to-one map from global to simplex parameters.
 
-    Every simplex takes exactly one parameter $m_s$, which is sorted in the global parameter
-    in the same order as the simplices, meaning that $m_s = \mathbf{m}[s]$.
+    Every simplex takes exactly one parameter :math:`m_s`, which is sorted in the global parameter
+    in the same order as the simplices, meaning that :math:`m_s = \mathbf{m}[s]`.
     """
 
     # ----------------------------------------------------------------------------------------------
@@ -159,7 +148,7 @@ class LinearScalarMap(AbstractVectorToSimplicesMap):
 
         Returns:
             tuple[jax.Array, jax.Array]: Jacobian matrix values and corresponding global parameter
-                indices. Both arrays have shape (1, 1) and (1,) respectively.
+            indices. Both arrays have shape (1, 1) and (1,) respectively.
         """
         derivative_vals = jnp.identity(1)
         global_parameter_inds = jnp.array((simplex_ind,))
@@ -174,14 +163,11 @@ class AbstractSimplexTensor(eqx.Module):
     for that simplex. The relevant parameters are provided by the `VectorToSimplicesMap` component
     from the global parameter vector.
 
-    !!! note
+    .. note::
+
         This class provides the metric tensor as used in the inner product for the update stencil of
         the eikonal equation. This is the **inverse** of the conductivity tensor, which is the
         actual tensor field in the eikonal equation.
-
-    Methods:
-        assemble: Assemble the tensor field for a given simplex and parameters
-        derivative: Parametric derivative of the `assemble` method
     """
 
     # Equinox modules are data classes, so we have to define attributes at the class level
@@ -196,8 +182,9 @@ class AbstractSimplexTensor(eqx.Module):
     ) -> jtFloat[jax.Array, "dim dim"]:
         r"""Assemble the tensor field for given simplex and parameters.
 
-        Given a parameter array of size $m_s$, the method returns a tensor of size $d\times d$.
-        The method needs to be broadcastable over `simplex_ind` by JAX (with `vmap`).
+        Given a parameter array of size :math:`m_s`, the method returns a tensor of size
+        :math:`d\times d`. The method needs to be broadcastable over `simplex_ind` by JAX (with
+        `vmap`).
 
         Args:
             simplex_ind (int): Index of the simplex under consideration.
@@ -221,8 +208,8 @@ class AbstractSimplexTensor(eqx.Module):
     ) -> jtFloat[jax.Array, "dim dim num_parameters_local"]:
         r"""Parametric derivative of the `assemble` method.
 
-        Given a parameter array of size $m_s$, the method returns a Jacobian tensor of size
-        $d\times d\times m_s$. The method needs to be broadcastable over `simplex_ind` by JAX
+        Given a parameter array of size :math:`m_s`, the method returns a Jacobian tensor of size
+        :math:`d\times d\times m_s`. The method needs to be broadcastable over `simplex_ind` by JAX
         (with `vmap`).
 
         Args:
@@ -235,7 +222,7 @@ class AbstractSimplexTensor(eqx.Module):
 
         Returns:
             jax.Array: Jacobian tensor for the simplex under consideration with shape
-                (dim, dim, num_parameters_local).
+            (dim, dim, num_parameters_local).
         """
         raise NotImplementedError
 
@@ -245,12 +232,8 @@ class AbstractSimplexTensor(eqx.Module):
 class LinearScalarSimplexTensor(AbstractSimplexTensor):
     r"""SimplexTensor implementation relying on one parameter per simplex.
 
-    Given a scalar parameter $m_s$, the tensor field is assembled as $m_s \cdot \mathbf{I}$, where
-    $\mathbf{I}$ is the identity matrix.
-
-    Methods:
-        assemble: Assemble the tensor field for a parameter vector
-        derivative: Parametric derivative of the `assemble` method
+    Given a scalar parameter :math:`m_s`, the tensor field is assembled as
+    :math:`m_s \cdot \mathbf{I}`, where :math:`\mathbf{I}` is the identity matrix.
     """
 
     # ----------------------------------------------------------------------------------------------
@@ -289,7 +272,7 @@ class LinearScalarSimplexTensor(AbstractSimplexTensor):
 
         Returns:
             jax.Array: Jacobian tensor for the simplex under consideration with shape
-                (dim, dim, 1).
+            (dim, dim, 1).
         """
         derivative = jnp.expand_dims(jnp.identity(self.dimension), axis=-1)
         return derivative
@@ -300,12 +283,8 @@ class LinearScalarSimplexTensor(AbstractSimplexTensor):
 class InvLinearScalarSimplexTensor(AbstractSimplexTensor):
     r"""SimplexTensor implementation relying on one parameter per simplex.
 
-    Given a scalar parameter $m_s$, the tensor field is assembled as
-    $\frac{1}{m_s} \cdot \mathbf{I}$, where $\mathbf{I}$ is the identity matrix.
-
-    Methods:
-        assemble: Assemble the tensor field for a parameter vector
-        derivative: Parametric derivative of the `assemble` method
+    Given a scalar parameter :math:`m_s`, the tensor field is assembled as
+    :math:`\frac{1}{m_s} \cdot \mathbf{I}`, where :math:`\mathbf{I}` is the identity matrix.
     """
 
     # ----------------------------------------------------------------------------------------------
@@ -344,7 +323,7 @@ class InvLinearScalarSimplexTensor(AbstractSimplexTensor):
 
         Returns:
             jax.Array: Jacobian tensor for the simplex under consideration with shape
-                (dim, dim, 1).
+            (dim, dim, 1).
         """
         derivative = (
             -1 / jnp.square(parameters) * jnp.expand_dims(jnp.identity(self.dimension), axis=-1)
@@ -358,16 +337,12 @@ class TensorField(eqx.Module):
 
     Tensor fields combine the functionality of vector-to-simplices maps and simplex tensors
     according to the composition over inheritance principle. They constitute the full mapping
-    $\mathbf{M}(\mathbf{m})$ from the global parameter vector to the tensor field over all mesh
-    faces (simplices). In addition, they provide the parametric derivative
-    $\frac{d\mathbf{M}}{d\mathbf{m}}$ of that mapping. Tensor fields are completely independent from
-    the Eikonax solver and derivator, but the output of these two components can be used to compute
-    the partial derivative $\mathbf{G}_m = \frac{du}{d\mathbf{M}}\frac{d\mathbf{M}}{d\mathbf{m}}$.
-
-    Methods:
-        assemble_field: Assemble the tensor field for the given parameter vector
-        assemble_jacobian: Assemble the parametric derivative $\frac{d\mathbf{M}}{d\mathbf{m}}$
-            of the tensor field
+    :math:`\mathbf{M}(\mathbf{m})` from the global parameter vector to the tensor field over all
+    mesh faces (simplices). In addition, they provide the parametric derivative
+    :math:`\frac{d\mathbf{M}}{d\mathbf{m}}` of that mapping. Tensor fields are completely
+    independent from the Eikonax solver and derivator, but the output of these two components can be
+    used to compute the partial derivative
+    :math:`\mathbf{G}_m = \frac{du}{d\mathbf{M}}\frac{d\mathbf{M}}{d\mathbf{m}}`.
     """
 
     # Equinox modules are data classes, so we have to define attributes at the class level
@@ -426,11 +401,11 @@ class TensorField(eqx.Module):
         self,
         parameter_vector: jtFloat[jax.Array | npt.NDArray, "num_parameters"],
     ) -> linalg.TensorfieldSparseTensor:
-        r"""Assemble the Jacobian $\frac{d\mathbf{M}}{d\mathbf{m}}$.
+        r"""Assemble the Jacobian :math:`\frac{d\mathbf{M}}{d\mathbf{m}}`.
 
         The assembly of the Jacobian matrix works via a local chaining of the `derivative` calls
         to the simplex tensor and the vector-to-simplices map. The result is packaged into the
-        project's [`TensorfieldSparseTensor`][eikonax.linalg.TensorfieldSparseTensor] data
+        project's :class:`~eikonax.linalg.TensorfieldSparseTensor` data
         structure, which pairs derivative values with parameter indices and can be contracted
         with other derivative tensors.
 
@@ -439,8 +414,8 @@ class TensorField(eqx.Module):
 
         Returns:
             eikonax.linalg.TensorfieldSparseTensor: Sparse tensor holding the Jacobian
-                $\frac{d\mathbf{M}}{d\mathbf{m}}$ with derivative values of shape
-                (num_simplices, dim, dim, num_parameters_mapped) and associated parameter indices.
+            :math:`\frac{d\mathbf{M}}{d\mathbf{m}}` with derivative values of shape
+            (num_simplices, dim, dim, num_parameters_mapped) and associated parameter indices.
         """
         parameter_vector = jnp.asarray(parameter_vector)
         partial_derivative_values, global_parameter_inds = self._assemble_jacobian_global(
@@ -469,8 +444,8 @@ class TensorField(eqx.Module):
 
         Returns:
             tuple[jax.Array, jax.Array]: Derivative values with shape
-                (num_simplices, dim, dim, num_parameters_mapped) and global parameter indices
-                with shape (num_simplices, num_parameters_mapped).
+            (num_simplices, dim, dim, num_parameters_mapped) and global parameter indices
+            with shape (num_simplices, num_parameters_mapped).
         """
         assemble_jacobian_global = jax.vmap(self._assemble_jacobian_local, in_axes=(0, None))
         partial_derivative_values, global_parameter_inds = assemble_jacobian_global(
@@ -496,8 +471,8 @@ class TensorField(eqx.Module):
 
         Returns:
             tuple[jax.Array, jax.Array]: Derivative values with shape
-                (dim, dim, num_parameters_mapped) and global parameter indices with shape
-                (num_parameters_mapped,).
+            (dim, dim, num_parameters_mapped) and global parameter indices with shape
+            (num_parameters_mapped,).
         """
         local_parameters = self._vector_to_simplices_map.map(simplex_ind, parameter_vector)
         partial_derivative_simplex = self._simplex_tensor.derivative(simplex_ind, local_parameters)
