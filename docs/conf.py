@@ -1,6 +1,10 @@
 """Sphinx configuration for the Eikonax documentation."""
 
+import shutil
 from importlib import metadata
+from pathlib import Path
+
+from sphinx.application import Sphinx
 
 # -- Project information ---------------------------------------------------------------------------
 project = "Eikonax"
@@ -45,8 +49,8 @@ nb_execution_mode = "off"
 # -- API documentation -----------------------------------------------------------------------------
 autosummary_generate = True
 autosummary_imported_members = False
-# Equinox reports `equinox._jit` as the module of `filter_jit`-decorated functions while Sphinx runs,
-# so autosummary mistakes them for imports and skips them. They are listed explicitly instead.
+# Equinox reports `equinox._jit` as the module of `filter_jit`-decorated functions while Sphinx
+# runs, so autosummary mistakes them for imports and skips them. They are listed explicitly.
 autosummary_context = {"extra_functions": {"eikonax.linalg": ["contract_derivative_tensors"]}}
 # Types are documented in the docstrings, annotations (jaxtyping, beartype) are not rendered
 autodoc_typehints = "none"
@@ -80,3 +84,23 @@ html_theme_options = {
     "footer_start": ["copyright"],
     "footer_end": ["theme-version"],
 }
+
+
+# -- Tutorial notebooks ----------------------------------------------------------------------------
+def _copy_notebooks(app: Sphinx) -> None:
+    """Copy the example notebooks into the source tree.
+
+    The notebooks live in `examples/`. MyST resolves relative links against the real path of a
+    document, which breaks for symlinks that point out of the source tree. Copies keep the
+    relative links between the notebooks valid in the documentation and in Jupyter alike.
+    """
+    source = Path(app.confdir).parent / "examples"
+    target = Path(app.confdir) / "tutorials"
+    target.mkdir(exist_ok=True)
+    for notebook in source.glob("*.ipynb"):
+        shutil.copy2(notebook, target / notebook.name)
+
+
+def setup(app: Sphinx) -> None:
+    """Register the notebook copy step."""
+    app.connect("builder-inited", _copy_notebooks)

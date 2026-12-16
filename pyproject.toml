@@ -75,7 +75,7 @@ sphinx-autobuild = ">=2024.10"
 
 [tool.pixi.feature.docs.tasks]
 docs = "sphinx-build -W --keep-going -b html docs docs/_build/html"
-docs-serve = "sphinx-autobuild docs docs/_build/html"
+docs-serve = "sphinx-autobuild docs docs/_build/html --watch examples --ignore docs/tutorials"
 
 [tool.pixi.feature.examples.dependencies]
 jupyter = ">=1.1.1"
@@ -117,7 +117,7 @@ ignore = [
   "S101",
   "TRY003",
 ]
-per-file-ignores = { "examples/*" = ["T201"], "test/*" = ["ANN001", "ANN201", "D100", "D103", "D104", "INP001", "PLR2004", "SLF001"] }
+per-file-ignores = { "docs/conf.py" = ["INP001"], "examples/*" = ["T201"], "test/*" = ["ANN001", "ANN201", "D100", "D103", "D104", "INP001", "PLR2004", "SLF001"] }
 pydocstyle.convention = "google"
 
 
