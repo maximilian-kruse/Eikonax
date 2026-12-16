@@ -48,7 +48,6 @@ eikonax = { path = ".", editable = true }
 # -- Features and environments ---------------------------------------------------------------------
 [tool.pixi.feature.test.dependencies]
 pytest = ">=9.2"
-pytest-cov = ">=7.1"
 pytest-xdist = ">=3.9"
 # Required to execute the example notebooks
 matplotlib = ">=3.11"
@@ -130,6 +129,4 @@ addopts = [
   "--strict-markers",
   "--strict-config",
   "--import-mode=importlib",
-  "--cov=eikonax",
-  "--cov-config=.coveragerc",
 ]
