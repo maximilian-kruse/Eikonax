@@ -18,13 +18,13 @@ html[data-theme="dark"] {
 
 /* Landing page cards */
 html[data-theme="light"] {
-  --eikonax-card-accent: #c3c8cf;
-  --eikonax-card-text: #6b7280;
+  --eikonax-card-accent: #8b94a1;
+  --eikonax-card-text: #4b5563;
 }
 
 html[data-theme="dark"] {
-  --eikonax-card-accent: #555b63;
-  --eikonax-card-text: #a0a6ae;
+  --eikonax-card-accent: #7a828d;
+  --eikonax-card-text: #c4c9d0;
 }
 
 .sd-card.eikonax-card {
