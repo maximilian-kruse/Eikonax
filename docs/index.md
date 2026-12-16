@@ -45,26 +45,6 @@ Further environments exist for the documentation (`docs`), the notebooks (`examp
 **GPU support.** The pixi environments install the CPU build of JAX from conda-forge. GPU offloading requires a CUDA build of `jaxlib`, which is not part of the default environments. Without it, all computations run on the CPU.
 :::
 
-## Development
-
-Tasks are run with `pixi run`:
-
-| Task | Command |
-| --- | --- |
-| Tests (2 parallel workers) | `pixi run test` |
-| Lint | `pixi run lint` |
-| Format | `pixi run format` |
-| Build documentation | `pixi run -e docs docs` |
-| Serve documentation locally | `pixi run -e docs docs-serve` |
-
-Pre-commit hooks check formatting, linting and file hygiene. Install them once with
-
-```bash
-pixi run pre-commit install
-```
-
-and run them on all files with `pixi run pre-commit run --all-files`.
-
 ## Documentation
 
 ::::{grid} 1 1 3 3
@@ -93,6 +73,26 @@ Detailed descriptions of all classes and functions in Eikonax.
 ::::
 
 The tutorials are Jupyter notebooks, which are also available in the [examples folder](https://github.com/maximilian-kruse/Eikonax/tree/main/examples) of the repository.
+
+## Development
+
+Tasks are run with `pixi run`:
+
+| Task | Command |
+| --- | --- |
+| Tests (2 parallel workers) | `pixi run test` |
+| Lint | `pixi run lint` |
+| Format | `pixi run format` |
+| Build documentation | `pixi run -e docs docs` |
+| Serve documentation locally | `pixi run -e docs docs-serve` |
+
+Pre-commit hooks check formatting, linting and file hygiene. Install them once with
+
+```bash
+pixi run pre-commit install
+```
+
+and run them on all files with `pixi run pre-commit run --all-files`.
 
 ## License
 
