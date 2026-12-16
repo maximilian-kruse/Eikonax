@@ -4,13 +4,6 @@ The solver evolves a solution vector through repeated application of the global 
 until a termination criterion is met. How these iterations are performed is encapsulated in loop
 objects. Every loop carries exactly the settings that it requires, so that no setting can be
 missing for a specific loop type.
-
-Classes:
-    ConvergenceWarning: Warning for loops that stop before reaching their tolerance
-    AbstractLoop: Interface for loops over the global update operator
-    JittedForLoop: JIT-compiled loop with a fixed number of iterations
-    JittedWhileLoop: JIT-compiled loop that runs until a tolerance is reached
-    NonJittedWhileLoop: Python loop with logging that runs until a tolerance is reached
 """
 
 import time
@@ -78,14 +71,10 @@ class AbstractLoop(eqx.Module):
     performed iterations, and the change between the last two iterates in supremum norm. The latter
     is the only indication for convergence, as reaching the maximum number of iterations does not
     raise an error. Loops with a tolerance issue a
-    [`ConvergenceWarning`][eikonax.loops.ConvergenceWarning] in that case, see `check_convergence`.
+    :class:`~eikonax.loops.ConvergenceWarning` in that case, see `check_convergence`.
 
     Attributes:
         max_num_iterations (int): Maximum number of iterations after which to terminate
-
-    Methods:
-        run: Interface for the execution of the loop
-        check_convergence: Evaluate if a run has converged, and warn if it has not
     """
 
     max_num_iterations: _PositiveInt
@@ -113,7 +102,7 @@ class AbstractLoop(eqx.Module):
 
         Returns:
             tuple[jax.Array, int | jax.Array, jax.Array]: Final solution vector, number of
-                iterations, and supremum norm of the difference between the last two iterates
+            iterations, and supremum norm of the difference between the last two iterates
         """
         raise NotImplementedError
 
@@ -130,7 +119,7 @@ class AbstractLoop(eqx.Module):
 
         Returns:
             bool | None: Whether the final tolerance meets the criterion of the loop, or `None` if
-                the loop has no such criterion
+            the loop has no such criterion
         """
         return None
 
@@ -158,7 +147,7 @@ class JittedForLoop(AbstractLoop):
 
         Returns:
             tuple[jax.Array, int, jax.Array]: Final solution vector, number of iterations, and
-                supremum norm of the difference between the last two iterates
+            supremum norm of the difference between the last two iterates
         """
 
         def loop_body(
@@ -206,7 +195,7 @@ class JittedWhileLoop(AbstractLoop):
 
         Returns:
             tuple[jax.Array, jax.Array, jax.Array]: Final solution vector, number of iterations, and
-                supremum norm of the difference between the last two iterates
+            supremum norm of the difference between the last two iterates
         """
 
         def loop_condition(carry: tuple[jax.Array, jax.Array, jax.Array]) -> jax.Array:
@@ -281,7 +270,7 @@ class NonJittedWhileLoop(AbstractLoop):
 
         Returns:
             tuple[jax.Array, int, jax.Array]: Final solution vector, number of iterations, and
-                supremum norm of the difference between the last two iterates
+            supremum norm of the difference between the last two iterates
         """
         iteration_counter = 0
         solution_vector = initial_guess
