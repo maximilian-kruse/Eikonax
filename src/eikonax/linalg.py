@@ -7,34 +7,25 @@ non-zero entries along with their connectivity information.
 
 The module defines three main sparse container classes:
 
-1. [`EikonaxSparseMatrix`][eikonax.linalg.EikonaxSparseMatrix]: A COO-like (coordinate format)
+1. :class:`~eikonax.linalg.EikonaxSparseMatrix`: A COO-like (coordinate format)
    sparse matrix representation compatible with JAX arrays. Stores row indices, column indices,
    and values separately along with the matrix shape.
 
-2. [`DerivatorSparseTensor`][eikonax.linalg.DerivatorSparseTensor]: Specialized tensor for storing
-   partial derivatives $\mathbf{G}_M$ computed by the
-   [`PartialDerivator`][eikonax.derivator.PartialDerivator]. Pairs derivative values with the
+2. :class:`~eikonax.linalg.DerivatorSparseTensor`: Specialized tensor for storing
+   partial derivatives :math:`\mathbf{G}_M` computed by the
+   :class:`~eikonax.derivator.PartialDerivator`. Pairs derivative values with the
    vertex and simplex of each incidence of a vertex and an adjacent simplex.
 
-3. [`TensorfieldSparseTensor`][eikonax.linalg.TensorfieldSparseTensor]: Container for the Jacobian
-   $\frac{d\mathbf{M}}{d\mathbf{m}}$ computed by the
-   [`TensorField`][eikonax.tensorfield.TensorField]. Stores derivative values together with
+3. :class:`~eikonax.linalg.TensorfieldSparseTensor`: Container for the Jacobian
+   :math:`\frac{d\mathbf{M}}{d\mathbf{m}}` computed by the
+   :class:`~eikonax.tensorfield.TensorField`. Stores derivative values together with
    parameter indices that indicate which global parameters each simplex depends on.
 
 The key operation in this module is the tensor contraction
-[`contract_derivative_tensors`][eikonax.linalg.contract_derivative_tensors], which efficiently
+:func:`~eikonax.linalg.contract_derivative_tensors`, which efficiently
 combines the derivatives from the Eikonax solver and the tensor field to compute the total
-parametric derivative $\mathbf{G}_m = \mathbf{G}_M \frac{d\mathbf{M}}{d\mathbf{m}}$ required
+parametric derivative :math:`\mathbf{G}_m = \mathbf{G}_M \frac{d\mathbf{M}}{d\mathbf{m}}` required
 for gradient computation.
-
-Classes:
-    EikonaxSparseMatrix: COO-style sparse matrix for JAX-compatible derivative storage
-    DerivatorSparseTensor: Sparse tensor for partial derivatives w.r.t. metric tensors
-    TensorfieldSparseTensor: Sparse tensor for tensor field Jacobian
-
-Functions:
-    convert_to_scipy_sparse: Convert EikonaxSparseMatrix to SciPy sparse array
-    contract_derivative_tensors: Contract DerivatorSparseTensor with TensorfieldSparseTensor
 """
 
 import equinox as eqx
@@ -71,11 +62,11 @@ class EikonaxSparseMatrix(eqx.Module):
 class DerivatorSparseTensor(eqx.Module):
     r"""Sparse tensor for partial derivatives from the PartialDerivator.
 
-    This container stores the partial derivatives $\mathbf{G}_M$ of the Eikonax update operator
-    with respect to the metric tensor field. For each incidence of a vertex and an adjacent
-    simplex, it stores the derivative of the vertex update w.r.t. the metric tensor of that
-    simplex, along with the vertex and simplex indices. This structure efficiently represents the
-    sparse global tensor while maintaining JAX compatibility.
+    This container stores the partial derivatives :math:`\mathbf{G}_M` of the Eikonax update
+    operator with respect to the metric tensor field. For each incidence of a vertex and an adjacent
+    simplex, it stores the derivative of the vertex update w.r.t. the metric tensor of that simplex,
+    along with the vertex and simplex indices. This structure efficiently represents the sparse
+    global tensor while maintaining JAX compatibility.
 
     The derivative values capture how changes in the metric tensor of each adjacent simplex affect
     the update value at each vertex.
@@ -99,8 +90,8 @@ class DerivatorSparseTensor(eqx.Module):
 class TensorfieldSparseTensor(eqx.Module):
     r"""Sparse tensor for the tensor field Jacobian.
 
-    This container stores the Jacobian $\frac{d\mathbf{M}}{d\mathbf{m}}$ computed by the
-    [`TensorField`][eikonax.tensorfield.TensorField] component. For each simplex, it stores
+    This container stores the Jacobian :math:`\frac{d\mathbf{M}}{d\mathbf{m}}` computed by the
+    :class:`~eikonax.tensorfield.TensorField` component. For each simplex, it stores
     how the metric tensor depends on the global parameters, along with indices indicating which
     global parameters affect each simplex.
 
@@ -129,7 +120,7 @@ def convert_to_scipy_sparse(eikonax_sparse_matrix: EikonaxSparseMatrix) -> sp.co
     """Convert EikonaxSparseMatrix to SciPy sparse COO array.
 
     This function transforms the JAX-compatible
-    [`EikonaxSparseMatrix`][eikonax.linalg.EikonaxSparseMatrix] format into a standard SciPy
+    :class:`~eikonax.linalg.EikonaxSparseMatrix` format into a standard SciPy
     `coo_array`. The conversion involves:
 
     1. Extracting row indices, column indices, and values as NumPy arrays
@@ -137,7 +128,7 @@ def convert_to_scipy_sparse(eikonax_sparse_matrix: EikonaxSparseMatrix) -> sp.co
     3. Constructing a SciPy COO array and summing duplicate entries
 
     This conversion is necessary when interfacing with SciPy's sparse linear algebra routines,
-    such as in the [`DerivativeSolver`][eikonax.derivator.DerivativeSolver] which requires CSC
+    such as in the :class:`~eikonax.derivator.DerivativeSolver` which requires CSC
     format for the block-triangular solve.
 
     Args:
@@ -145,7 +136,7 @@ def convert_to_scipy_sparse(eikonax_sparse_matrix: EikonaxSparseMatrix) -> sp.co
 
     Returns:
         scipy.sparse.coo_array: SciPy sparse array in COO format with zeros removed and
-            duplicate entries summed.
+        duplicate entries summed.
     """
     row_inds = np.array(eikonax_sparse_matrix.row_inds, dtype=np.int32)
     colinds = np.array(eikonax_sparse_matrix.col_inds, dtype=np.int32)
@@ -170,32 +161,34 @@ def contract_derivative_tensors(
     r"""Contract derivative tensors to compute total parametric derivative.
 
     This function performs the key operation in Eikonax's gradient computation pipeline: combining
-    the partial derivatives from the solver ($\mathbf{G}_M$) with the tensor field Jacobian
-    ($\frac{d\mathbf{M}}{d\mathbf{m}}$) to obtain the total parametric derivative
-    $\mathbf{G}_m = \mathbf{G}_M \frac{d\mathbf{M}}{d\mathbf{m}}$.
+    the partial derivatives from the solver (:math:`\mathbf{G}_M`) with the tensor field Jacobian
+    (:math:`\frac{d\mathbf{M}}{d\mathbf{m}}`) to obtain the total parametric derivative
+    :math:`\mathbf{G}_m = \mathbf{G}_M \frac{d\mathbf{M}}{d\mathbf{m}}`.
 
     The contraction is performed efficiently by exploiting the sparse structure of both inputs:
 
     1. For each incidence of a vertex and an adjacent simplex, extract the (dim x dim) derivative
        matrix from `derivative_sparse_tensor`
+
     2. Contract (via Einstein summation) with the corresponding (dim x dim x num_params) Jacobian
        tensor of that simplex from `tensorfield_sparse_tensor`
+
     3. Map the result to the appropriate global parameter indices
     4. Assemble all contributions into a sparse matrix of shape (num_vertices, num_parameters)
 
     The operation is vectorized over all incidences and JIT-compiled for performance.
 
     Args:
-        derivative_sparse_tensor (DerivatorSparseTensor): Partial derivatives $\mathbf{G}_M$
-            from the [`PartialDerivator`][eikonax.derivator.PartialDerivator].
+        derivative_sparse_tensor (DerivatorSparseTensor): Partial derivatives :math:`\mathbf{G}_M`
+            from the :class:`~eikonax.derivator.PartialDerivator`.
         tensorfield_sparse_tensor (TensorfieldSparseTensor): Tensor field Jacobian
-            $\frac{d\mathbf{M}}{d\mathbf{m}}$ from the
-            [`TensorField`][eikonax.tensorfield.TensorField].
+            :math:`\frac{d\mathbf{M}}{d\mathbf{m}}` from the
+            :class:`~eikonax.tensorfield.TensorField`.
 
     Returns:
-        EikonaxSparseMatrix: Total parametric derivative $\mathbf{G}_m$ with shape
-            (num_vertices, num_parameters_global). This can be transposed and multiplied with
-            the adjoint vector to compute parametric gradients.
+        EikonaxSparseMatrix: Total parametric derivative :math:`\mathbf{G}_m` with shape
+        (num_vertices, num_parameters_global). This can be transposed and multiplied with
+        the adjoint vector to compute parametric gradients.
     """
     simplex_inds = derivative_sparse_tensor.simplex_inds
     values = jnp.einsum(
