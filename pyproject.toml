@@ -67,13 +67,15 @@ format = "ruff format src test"
 lint = "ruff check src test"
 
 [tool.pixi.feature.docs.dependencies]
-mkdocs-material = ">=9.8"
-mkdocs-autorefs = ">=1.4"
-mkdocstrings-python = ">=2.0"
+sphinx = ">=8"
+pydata-sphinx-theme = ">=0.16"
+myst-nb = ">=1.2"
+sphinx-copybutton = ">=0.5"
+sphinx-autobuild = ">=2024.10"
 
 [tool.pixi.feature.docs.tasks]
-docs = "mkdocs build"
-docs-serve = "mkdocs serve"
+docs = "sphinx-build -W --keep-going -b html docs docs/_build/html"
+docs-serve = "sphinx-autobuild docs docs/_build/html"
 
 [tool.pixi.feature.examples.dependencies]
 jupyter = ">=1.1.1"

@@ -1,0 +1,17 @@
+/* Color scheme, based on the slate blue of the previous documentation */
+html[data-theme="light"] {
+  --pst-color-primary: #62748e;
+  --pst-color-secondary: #62748e;
+  --pst-color-link: #4a5a72;
+}
+html[data-theme="dark"] {
+  --pst-color-primary: #8fa1ba;
+  --pst-color-secondary: #8fa1ba;
+  --pst-color-link: #9db0c9;
+}
+
+/* Keep the logo at a reasonable size */
+.navbar-brand img {
+  height: 2rem;
+  width: auto;
+}

@@ -211,3 +211,6 @@ pyrightconfig.json
 
 # Notebooks
 development.ipynb
+
+# Sphinx
+docs/api/generated/

@@ -1,0 +1,82 @@
+"""Sphinx configuration for the Eikonax documentation."""
+
+from importlib import metadata
+
+# -- Project information ---------------------------------------------------------------------------
+project = "Eikonax"
+author = "Maximilian Kruse"
+copyright = "2025, Maximilian Kruse"  # noqa: A001
+try:
+    release = metadata.version("eikonax")
+except metadata.PackageNotFoundError:
+    release = "unknown"
+
+# -- General configuration -------------------------------------------------------------------------
+extensions = [
+    "sphinx.ext.autodoc",
+    "sphinx.ext.autosummary",
+    "sphinx.ext.napoleon",
+    "sphinx.ext.intersphinx",
+    "sphinx_copybutton",
+    "myst_nb",
+]
+exclude_patterns = ["_build", "_templates", "**.ipynb_checkpoints"]
+templates_path = ["_templates"]
+default_role = "code"
+nitpicky = True
+
+# Types in docstring fields are free-form: unions, aliases and names relative to the package
+nitpick_ignore_regex = [
+    ("py:class", r"equinox\._module.*"),
+    ("py:class", r".*\|.*"),
+    ("py:class", r"(np|npt)\..*|Real|Path"),
+    (
+        "py:class",
+        r"(loops|preprocessing|corefunctions|tensorfield|solver|derivator|linalg|logs|finitediff)\..*",
+    ),
+]
+
+# -- Markdown pages and notebooks ------------------------------------------------------------------
+myst_enable_extensions = ["amsmath", "colon_fence", "dollarmath"]
+myst_heading_anchors = 3
+# The tutorial notebooks are executed by the test suite, the stored outputs are rendered here
+nb_execution_mode = "off"
+
+# -- API documentation -----------------------------------------------------------------------------
+autosummary_generate = True
+autosummary_imported_members = False
+# Equinox reports `equinox._jit` as the module of `filter_jit`-decorated functions while Sphinx runs,
+# so autosummary mistakes them for imports and skips them. They are listed explicitly instead.
+autosummary_context = {"extra_functions": {"eikonax.linalg": ["contract_derivative_tensors"]}}
+# Types are documented in the docstrings, annotations (jaxtyping, beartype) are not rendered
+autodoc_typehints = "none"
+autodoc_member_order = "bysource"
+autodoc_default_options = {"members": True, "show-inheritance": True}
+autodoc_class_signature = "separated"
+
+napoleon_google_docstring = True
+napoleon_numpy_docstring = False
+napoleon_use_ivar = True
+
+intersphinx_mapping = {
+    "python": ("https://docs.python.org/3", None),
+    "numpy": ("https://numpy.org/doc/stable", None),
+    "scipy": ("https://docs.scipy.org/doc/scipy", None),
+    "jax": ("https://docs.jax.dev/en/latest", None),
+}
+intersphinx_timeout = 10
+
+# -- HTML output -----------------------------------------------------------------------------------
+html_theme = "pydata_sphinx_theme"
+html_title = "Eikonax"
+html_logo = "images/radio_tower.png"
+html_favicon = "images/radio_tower.png"
+html_static_path = ["_static"]
+html_css_files = ["custom.css"]
+html_theme_options = {
+    "github_url": "https://github.com/maximilian-kruse/Eikonax",
+    "navigation_with_keys": False,
+    "show_toc_level": 2,
+    "footer_start": ["copyright"],
+    "footer_end": ["theme-version"],
+}
