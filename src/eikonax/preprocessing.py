@@ -1,16 +1,9 @@
 """Test mesh creation and preparation for Eikonax solver runs.
 
-!!! info
+.. admonition:: Info
+
     The creation of test meshes can be done with any other tool. The format of the required
     adjacency data for Eikonax is strict, however.
-
-Classes:
-    MeshData: Data characterizing a computational mesh from a vertex-centered perspective.
-    InitialSites: Initial site info.
-
-Functions:
-    create_test_mesh: Create a simple test mesh with Scipy's Delaunay functionality.
-    get_adjacency_data: Preprocess mesh data for a vertex-centered evaluation.
 """
 
 from collections.abc import Sequence
@@ -122,7 +115,7 @@ def create_test_mesh(
     """Create a simple test mesh with Scipy's Delaunay functionality.
 
     This function creates a simple square mesh with Scipy's
-    [Delaunay](https://docs.scipy.org/doc/scipy/reference/generated/scipy.spatial.Delaunay.html)
+    `Delaunay <https://docs.scipy.org/doc/scipy/reference/generated/scipy.spatial.Delaunay.html>`__
     triangulation.
 
     Args:
@@ -180,9 +173,9 @@ def get_adjacency_data(
 
     Returns:
         npt.NDArray: Array with one row per incidence of vertex and triangle. The dimension is
-            `(num_incidences, 4)`, the four entries contain the vertex itself, the two other
-            vertices of the triangle, and the triangle index. Rows are sorted by vertex, and by
-            triangle index for each vertex.
+        `(num_incidences, 4)`, the four entries contain the vertex itself, the two other
+        vertices of the triangle, and the triangle index. Rows are sorted by vertex, and by
+        triangle index for each vertex.
     """
     simplices = np.asarray(simplices)
     if simplices.min() < 0 or simplices.max() >= num_vertices:
