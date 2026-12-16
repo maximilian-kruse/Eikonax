@@ -8,59 +8,83 @@ on:
     branches:
       - main
   pull_request:
-    types: [opened, reopened, edited, ready_for_review]
     branches:
       - main
 
+# -- Permissions and Concurrency -------------------------------------------------------------------
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 # -- Jobs ------------------------------------------------------------------------------------------
+# All jobs need the full git history, since the package version is derived from tags (hatch-vcs).
 jobs:
-  # Format code with Ruff (checks for failure)
-  format:
+  # Run all pre-commit hooks: formatting, linting and file hygiene
+  pre-commit:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout code
         id: checkout-code
         uses: actions/checkout@v4
-      - name: Format with ruff
-        id: format-with-ruff
-        uses: astral-sh/ruff-action@v3
         with:
-          args: "format"
-
-  # Build documentation without deploying
-  docs:
-    runs-on: ubuntu-latest
-    steps:
-      - name: Checkout code
-        id: checkout-code
-        uses: actions/checkout@v4
-      - name: Install uv
-        id: setup-uv
-        uses: astral-sh/setup-uv@v5
+          fetch-depth: 0
+      - name: Set up pixi
+        id: setup-pixi
+        uses: prefix-dev/setup-pixi@v0
         with:
-          enable-cache: true
-      - name: Install dependencies
-        id: install-deps
-        run: uv lock && uv sync --python 3.13 --group docs --group dev
-      - name: Build MkDocs documentation
-        id: build-docs
-        run: uv run mkdocs build
+          locked: true
+      - name: Run pre-commit hooks
+        id: run-pre-commit
+        run: pixi run pre-commit run --all-files --show-diff-on-failure
 
-  # Run tests with Pytest
+  # Run tests with Pytest, including the example notebooks
   test:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout code
         id: checkout-code
         uses: actions/checkout@v4
-      - name: Install uv
-        id: setup-uv
-        uses: astral-sh/setup-uv@v5
         with:
-          enable-cache: true
-      - name: Install dependencies
-        id: install-deps
-        run: uv lock && uv sync --python 3.13 --group test --group dev
-      - name: Run tests with Pytest
+          fetch-depth: 0
+      - name: Set up pixi
+        id: setup-pixi
+        uses: prefix-dev/setup-pixi@v0
+        with:
+          locked: true
+      - name: Run tests
         id: run-tests
-        run: uv run pytest
+        run: pixi run test
+
+  # Build documentation without deploying, warnings are errors
+  docs:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout code
+        id: checkout-code
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Set up pixi
+        id: setup-pixi
+        uses: prefix-dev/setup-pixi@v0
+        with:
+          environments: docs
+          locked: true
+      - name: Build Sphinx documentation
+        id: build-docs
+        run: pixi run -e docs docs
+
+  # Single result for branch protection: require this job instead of each job above
+  ci-result:
+    if: always()
+    runs-on: ubuntu-latest
+    needs: [pre-commit, test, docs]
+    steps:
+      - name: Check results of all jobs
+        id: check-results
+        run: |
+          echo '${{ toJSON(needs) }}'
+          test "${{ contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled') || contains(needs.*.result, 'skipped') }}" = "false"

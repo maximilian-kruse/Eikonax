@@ -1,7 +1,5 @@
-
 ![CI](https://img.shields.io/github/actions/workflow/status/maximilian-kruse/Eikonax/ci.yaml?label=CI)
 ![Docs](https://img.shields.io/github/actions/workflow/status/maximilian-kruse/Eikonax/docs.yaml?label=Docs)
-![Version](https://img.shields.io/pypi/v/Eikonax)
 ![Python Version](https://img.shields.io/python/required-version-toml?tomlFilePath=https%3A%2F%2Fraw.githubusercontent.com%2Fmaximilian-kruse%2FEikonax%2Fmain%2Fpyproject.toml)
 ![License](https://img.shields.io/github/license/maximilian-kruse/Eikonax)
 ![JAX](https://img.shields.io/badge/JAX-Accelerated-9cf.svg)
@@ -10,44 +8,31 @@
 
 # Eikonax: A Fully Differentiable Solver for the Anisotropic Eikonal Equation
 
-Eikonax is a pure-Python implementation of a solver for the anisotropic eikonal equation on triangulated meshes. In particular, it focuses on domains $\Omega$ either in 2D Euclidean space, or 2D manifolds in 3D Euclidean space. For a given, space-dependent parameter tensor field $\mathbf{M}$, and a set $\Gamma$ of initially active points, Eikonax computes the arrival times $u$ according to
+Eikonax is a pure-Python solver for the anisotropic eikonal equation on triangulated meshes, built on [JAX](https://jax.readthedocs.io/en/latest/). It targets 2D domains, either in Euclidean space or as 2D manifolds embedded in 3D. Given a space-dependent parameter tensor field $\mathbf{M}$ and a set of initially active points, Eikonax computes the arrival times $u$ with a Godunov-type upwind scheme and global Jacobi updates.
 
-$$
-\begin{gather*}
-\sqrt{\big(\nabla u(\mathbf{x}),\mathbf{M}(\mathbf{x})\nabla u(\mathbf{x})\big)} = 1,\quad \mathbf{x}\in\Omega, \\
-\nabla u(\mathbf{x}) \cdot \mathbf{n}(\mathbf{x}) \geq 0,\quad \mathbf{x}\in\partial\Omega, \\
-u(\mathbf{x}_0) = u_0,\quad \mathbf{x}_0 \in \Gamma.
-\end{gather*}
-$$
-
-The iterative solver is based on *Godunov-type upwinding* and employs global *Jacobi updates*, which can be efficiently ported to SIMD architectures.
-In addition, Eikonax implements an efficient algorithm for the evaluation of *parametric derivatives*, meaning the derivative of the solution vector with respect to the parameter tensor field, $\frac{du}{d\mathbf{M}}$. More precisely, we assume that the tensor field is parameterized through some vector $\mathbf{m}$, s.th. we compute $\frac{du}{d\mathbf{m}} = \frac{du}{d\mathbf{M}}\frac{d\mathbf{M}}{d\mathbf{m}}$. This make Eikonax particularly suitable for the inverse problem setting, where derivative information is typically indispensable for efficient solution procedures.
-Through exploitation of causality in the forward solution, Eikonax can compute these derivatives through discrete adjoints on timescales much smaller than those for the forward solve.
-
-### Key Features
+## Key Features
 - **Supports anisotropic conductivity tensors**
 - **Works on irregular meshes**
-- **GPU offloading of performance-relevant computations**
-- **Super fast derivatives through causality-informed adjoints**
+- **GPU offloading of performance-relevant computations** (requires a CUDA build of JAX)
+- **Super fast derivatives through causality-informed adjoints**, with respect to the parameters of the tensor field
 
-
->Eikonax is mainly based on the [JAX](https://jax.readthedocs.io/en/latest/) software library. This allows for GPU offloading of relevant computations. In addition, Eikonax makes extensive use of JAX`s just-in-time compilation and automatic differentiation capabilities.
-
-
+> [!NOTE]
+> Eikonax requires Python 3.14 or newer and computes in single precision (`float32`) by design, also if the `jax_enable_x64` flag of JAX is set. Double precision is not supported.
 
 ## Getting Started
 
-Eikonax is deployed as a python package, simply install via
+Eikonax uses the [pixi](https://pixi.sh) package manager, which provides a lock file for a reproducible environment:
 ```bash
-pip install eikonax[examples]
+git clone https://github.com/maximilian-kruse/Eikonax.git
+cd Eikonax
+pixi install
 ```
-
-For development, we recommend using the great [uv](https://docs.astral.sh/uv/) project management tool, for which Eikonax provides a universal lock file. To set up a reproducible environment, run
-```bash
-uv sync --all-groups
-```
-in the project root directory.
+For a first example, see the [Forward Solver](https://github.com/maximilian-kruse/Eikonax/blob/main/examples/forward_solver.ipynb) tutorial notebook. Further notebooks are available under [`examples`](https://github.com/maximilian-kruse/Eikonax/tree/main/examples).
 
 ## Documentation
 
-The [documentation](https://maximilian-kruse.github.io/Eikonax/) provides further information regarding usage, theoretical background, technical setup and API. Alternatively, you can check out the notebooks under [`examples`](https://github.com/maximilian-kruse/Eikonax/tree/main/examples)
+The [documentation](https://maximilian-kruse.github.io/Eikonax/) covers the theoretical background, GPU setup, development workflow and the API reference.
+
+## License
+
+Eikonax is released under the [MIT License](LICENSE).

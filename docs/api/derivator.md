@@ -1,3 +1,0 @@
-# Parametric Derivatives
-
-::: eikonax.derivator

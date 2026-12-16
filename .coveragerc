@@ -1,6 +1,0 @@
-[run]
-omit =
-    test/*
-    examples/*
-    src/eikonax/logging.py
-    src/eikonax/finitediff.py

@@ -7,25 +7,21 @@ repos:
   - repo: https://github.com/pre-commit/pre-commit-hooks
     rev: v6.0.0
     hooks:
+      - id: check-added-large-files
       - id: check-json
+      - id: check-merge-conflict
       - id: check-toml
-
-  - repo: https://github.com/astral-sh/uv-pre-commit
-    rev: 0.8.14
-    hooks:
-      - id: uv-lock
+      - id: check-yaml
+      - id: end-of-file-fixer
+      - id: trailing-whitespace
 
   - repo: https://github.com/astral-sh/ruff-pre-commit
-    rev: v0.12.11
+    rev: v0.17.7
     hooks:
+      - id: ruff-check
       - id: ruff-format
 
   - repo: https://github.com/abravalheri/validate-pyproject
-    rev: v0.24.1
+    rev: v0.27
     hooks:
       - id: validate-pyproject
-
-  - repo: https://github.com/python-jsonschema/check-jsonschema
-    rev: 0.33.3
-    hooks:
-      - id: check-github-workflows

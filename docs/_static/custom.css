@@ -1,0 +1,51 @@
+/* Color scheme, based on the slate blue of the previous documentation */
+html[data-theme="light"] {
+  --pst-color-primary: #62748e;
+  --pst-color-secondary: #62748e;
+  --pst-color-link: #4a5a72;
+}
+html[data-theme="dark"] {
+  --pst-color-primary: #8fa1ba;
+  --pst-color-secondary: #8fa1ba;
+  --pst-color-link: #9db0c9;
+}
+
+/* Keep the logo at a reasonable size */
+.navbar-brand img {
+  height: 2rem;
+  width: auto;
+}
+
+/* Landing page cards */
+html[data-theme="light"] {
+  --eikonax-card-accent: #c3c8cf;
+  --eikonax-card-text: #6b7280;
+}
+
+html[data-theme="dark"] {
+  --eikonax-card-accent: #555b63;
+  --eikonax-card-text: #a0a6ae;
+}
+
+.sd-card.eikonax-card {
+  border: 1px solid var(--pst-color-border);
+  border-top: 4px solid var(--eikonax-card-accent);
+  transition: transform 0.15s ease, box-shadow 0.15s ease;
+}
+
+.sd-card.eikonax-card:hover {
+  transform: translateY(-3px);
+  box-shadow: 0 6px 18px rgb(0 0 0 / 0.15);
+}
+
+.eikonax-card .sd-card-title {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  color: var(--eikonax-card-text);
+  font-size: 1.1rem;
+}
+
+.eikonax-card .card-icon {
+  color: var(--eikonax-card-text);
+}

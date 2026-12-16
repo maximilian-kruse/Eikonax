@@ -1,17 +1,14 @@
 """Custom logging, based on Python's built-in logger.
 
-!!! info
-    Logging can only be used for non-jitted solver loops, it is thus only recommended for eploratory
-    runs on small test problems
+.. admonition:: Info
 
-Classes:
-    LoggerSettings: Data class for logger settings
-    LogValue: Data class for log values
-    Logger: Custom logger class
+    Logging can only be used for non-jitted solver loops, it is thus only recommended for
+    exploratory runs on small test problems
 """
 
 import logging
 import sys
+import weakref
 from collections.abc import Iterable
 from dataclasses import dataclass
 from numbers import Real
@@ -19,7 +16,7 @@ from pathlib import Path
 
 
 # ==================================================================================================
-@dataclass
+@dataclass(slots=True, kw_only=True)
 class LoggerSettings:
     """Logger Settings.
 
@@ -32,7 +29,7 @@ class LoggerSettings:
     logfile_path: Path | None
 
 
-@dataclass
+@dataclass(slots=True)
 class LogValue:
     """Data class holding info to log.
 
@@ -52,15 +49,14 @@ class Logger:
     """Custom logger class.
 
     This class is a minimal wrapper around the Python logger class. It provides handles for logging
-    to the console or a file, depending on the user settings. The class's main interface is the
-    [`log`][eikonax.logging.Logger.log] method, which takes a list of
-    [`LogValue`][eikonax.logging.LogValue] objects and logs them with the given values and string
+    to the console or a file, depending on the user settings. Each instance owns its Python logger,
+    so that several loggers, e.g., with different logfiles, do not interfere. The class's main
+    interface is the :meth:`~eikonax.logs.Logger.log` method, which takes a list of
+    :class:`~eikonax.logs.LogValue` objects and logs them with the given values and string
     formats.
 
-    Methods:
-        log: Log the values in the log_values list
-        header: Log the header of the log table
-        info: Log a message to the console and/or logfile
+    A logfile stays open as long as the logger exists. It is closed by `close`, or at the latest
+    when the logger is garbage-collected. After closing, the logger is silent.
     """
 
     # ----------------------------------------------------------------------------------------------
@@ -76,26 +72,37 @@ class Logger:
         Args:
             logger_settings (LoggerSettings): Settings for initialization, see `LoggerSettings`
         """
-        self._pylogger = logging.getLogger(__name__)
-        self._pylogger.setLevel(logging.DEBUG)
+        # A standalone logger is neither registered globally nor attached to the logger hierarchy.
+        # Every Logger thus owns its handlers, and is independent of other Eikonax loggers and of
+        # the logging configuration of the application (root handlers, e.g. in Jupyter or pytest).
+        self._pylogger = logging.Logger(f"{__name__}.{id(self)}", level=logging.DEBUG)  # noqa: LOG001
         formatter = logging.Formatter("%(message)s")
 
-        if not self._pylogger.hasHandlers():
-            if logger_settings.log_to_console:
-                console_handler = logging.StreamHandler(sys.stdout)
-                console_handler.setLevel(logging.INFO)
-                console_handler.setFormatter(formatter)
-                self._pylogger.addHandler(console_handler)
+        if logger_settings.log_to_console:
+            console_handler = logging.StreamHandler(sys.stdout)
+            console_handler.setLevel(logging.INFO)
+            console_handler.setFormatter(formatter)
+            self._pylogger.addHandler(console_handler)
 
-            if logger_settings.logfile_path is not None:
-                logger_settings.logfile_path.parent.mkdir(parents=True, exist_ok=True)
-                file_handler = logging.FileHandler(
-                    self._logfile_path,
-                    mode="w",
-                )
-                file_handler.setFormatter(formatter)
-                file_handler.setLevel(logging.INFO)
-                self._pylogger.addHandler(file_handler)
+        if logger_settings.logfile_path is not None:
+            logger_settings.logfile_path.parent.mkdir(parents=True, exist_ok=True)
+            file_handler = logging.FileHandler(logger_settings.logfile_path, mode="w")
+            file_handler.setFormatter(formatter)
+            file_handler.setLevel(logging.INFO)
+            self._pylogger.addHandler(file_handler)
+
+        # The finalizer must not reference the logger itself, only the handlers
+        self._finalizer = weakref.finalize(self, _close_handlers, tuple(self._pylogger.handlers))
+
+    # ----------------------------------------------------------------------------------------------
+    def close(self) -> None:
+        """Close the logfile and remove all handlers, so that the logger is silent afterwards.
+
+        Calling this method more than once is safe.
+        """
+        self._finalizer()
+        for handler in tuple(self._pylogger.handlers):
+            self._pylogger.removeHandler(handler)
 
     # ----------------------------------------------------------------------------------------------
     def log(self, log_values: Iterable[LogValue]) -> None:
@@ -133,3 +140,10 @@ class Logger:
             message (str): Message to log
         """
         self._pylogger.info(message)
+
+
+# --------------------------------------------------------------------------------------------------
+def _close_handlers(handlers: Iterable[logging.Handler]) -> None:
+    """Close log handlers, which releases the logfile."""
+    for handler in handlers:
+        handler.close()
