@@ -1,18 +1,9 @@
 """Finite difference approximation of parametric derivatives.
 
-!!! warning
+.. warning::
 
     Finite difference approximations are typically computationally expensive and inaccurate. They
     should only be used for comparison in small test cases.
-
-Functions:
-    finite_diff_1_forward: Forward finite difference approximation of a first order derivative
-    finite_diff_1_backward: Backward finite difference approximation of a first order derivative
-    finite_diff_1_central: Central finite difference approximation of a first order derivative
-    run_eikonax_with_tensorfield: Solve the Eikonal equation for a parameter vector, as the
-        function to differentiate
-    compute_fd_jacobian: Compute the Jacobian of the Eikonal equation w.r.t. a parameter vector
-        with finite differences
 """
 
 from collections.abc import Callable
@@ -36,15 +27,15 @@ def finite_diff_1_forward(
 ) -> jtReal[npt.NDArray, "N"]:
     r"""Forward finite difference approximation of a first order derivative.
 
-    This method expects vector-valued functions $f: \mathbb{R}^M \to \mathbb{R}^N$, and approximates
-    the first derivative of $f$ at a given point $x \in \mathbb{R}^M$ with respect to the $i$-th
-    component of $x$ as
+    This method expects vector-valued functions :math:`f: \mathbb{R}^M \to \mathbb{R}^N`, and
+    approximates the first derivative of :math:`f` at a given point :math:`x \in \mathbb{R}^M` with
+    respect to the :math:`i`-th component of :math:`x` as
 
-    $$
-        \frac{\partial f(x)}{\partial x_i} \approx \frac{f(x + h e_i) - f(x)}{h}
-    $$
+    .. math::
 
-    with a step width $h>0$.
+       \frac{\partial f(x)}{\partial x_i} \approx \frac{f(x + h e_i) - f(x)}{h}
+
+    with a step width :math:`h>0`.
 
     Args:
         func (Callable): Callable to use for FD computation
@@ -72,15 +63,15 @@ def finite_diff_1_backward(
 ) -> jtReal[npt.NDArray, "N"]:
     r"""Backward finite difference approximation of a first order derivative.
 
-    This method expects vector-valued functions $f: \mathbb{R}^M \to \mathbb{R}^N$, and approximates
-    the first derivative of $f$ at a given point $x \in \mathbb{R}^M$ with respect to the $i$-th
-    component of $x$ as
+    This method expects vector-valued functions :math:`f: \mathbb{R}^M \to \mathbb{R}^N`, and
+    approximates the first derivative of :math:`f` at a given point :math:`x \in \mathbb{R}^M` with
+    respect to the :math:`i`-th component of :math:`x` as
 
-    $$
-        \frac{\partial f(x)}{\partial x_i} \approx \frac{f(x)- f(x - h e_i)}{h}
-    $$
+    .. math::
 
-    with a step width $h>0$.
+       \frac{\partial f(x)}{\partial x_i} \approx \frac{f(x)- f(x - h e_i)}{h}
+
+    with a step width :math:`h>0`.
 
     Args:
         func (Callable): Callable to use for FD computation
@@ -108,15 +99,15 @@ def finite_diff_1_central(
 ) -> jtReal[npt.NDArray, "N"]:
     r"""Central finite difference approximation of a first order derivative.
 
-    This method expects vector-valued functions $f: \mathbb{R}^M \to \mathbb{R}^N$, and approximates
-    the first derivative of $f$ at a given point $x \in \mathbb{R}^M$ with respect to the $i$-th
-    component of $x$ as
+    This method expects vector-valued functions :math:`f: \mathbb{R}^M \to \mathbb{R}^N`, and
+    approximates the first derivative of :math:`f` at a given point :math:`x \in \mathbb{R}^M` with
+    respect to the :math:`i`-th component of :math:`x` as
 
-    $$
-        \frac{\partial f(x)}{\partial x_i} \approx \frac{f(x + h e_i)- f(x - h e_i)}{2h}
-    $$
+    .. math::
 
-    with a step width $h>0$.
+       \frac{\partial f(x)}{\partial x_i} \approx \frac{f(x + h e_i)- f(x - h e_i)}{2h}
+
+    with a step width :math:`h>0`.
 
     Args:
         func (Callable): Callable to use for FD computation
@@ -168,10 +159,11 @@ def compute_fd_jacobian(
 ) -> jtReal[npt.NDArray, "N M"]:
     r"""Finite Difference Jacobian.
 
-    Compute the Jacobian of the discrete Eikonal equation solution $\mathbf{u}\in\mathbb{R}^N$
-    w.r.t. a parameter vector $\mathbf{m}\in\mathbb{R}^M$ with finite differences.
+    Compute the Jacobian of the discrete Eikonal equation solution :math:`\mathbf{u}\in\mathbb{R}^N`
+    w.r.t. a parameter vector :math:`\mathbf{m}\in\mathbb{R}^M` with finite differences.
 
-    !!! warning
+    .. warning::
+
         This method should only be used for small problems.
 
     Args:
