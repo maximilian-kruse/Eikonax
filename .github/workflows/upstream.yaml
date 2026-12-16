@@ -1,0 +1,39 @@
+name: Upstream
+run-name: Weekly test run against the latest dependency versions
+
+# -- Trigger Events --------------------------------------------------------------------------------
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: "0 6 * * 1"
+
+# -- Permissions and Concurrency -------------------------------------------------------------------
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+# -- Jobs ------------------------------------------------------------------------------------------
+jobs:
+  # Ignore the lock file and resolve the newest allowed versions, e.g., of JAX and Equinox
+  test-latest:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout code
+        id: checkout-code
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Set up pixi
+        id: setup-pixi
+        uses: prefix-dev/setup-pixi@v0
+        with:
+          cache: false
+      - name: Update the lock file
+        id: update-lock
+        run: pixi update
+      - name: Run tests
+        id: run-tests
+        run: pixi run test

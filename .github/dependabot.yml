@@ -1,0 +1,12 @@
+version: 2
+updates:
+  # Versions of the actions used in the workflows
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: monthly
+  # Hook versions in .pre-commit-config.yaml
+  - package-ecosystem: pre-commit
+    directory: /
+    schedule:
+      interval: monthly
