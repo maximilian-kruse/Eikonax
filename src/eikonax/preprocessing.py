@@ -114,10 +114,10 @@ class InitialSites(eqx.Module):
 
 # ==================================================================================================
 def create_test_mesh(
-    mesh_bounds_x: Annotated[Sequence[Real] | npt.NDArray, Is[lambda x: len(x) == 2]],
-    mesh_bounds_y: Annotated[Sequence[Real] | npt.NDArray, Is[lambda x: len(x) == 2]],
-    num_points_x: Annotated[int, Is[lambda x: x >= 2]],
-    num_points_y: Annotated[int, Is[lambda x: x >= 2]],
+    mesh_bounds_x: Annotated[Sequence[Real] | npt.NDArray, Is[lambda x: len(x) == 2]],  # noqa: PLR2004
+    mesh_bounds_y: Annotated[Sequence[Real] | npt.NDArray, Is[lambda x: len(x) == 2]],  # noqa: PLR2004
+    num_points_x: Annotated[int, Is[lambda x: x >= 2]],  # noqa: PLR2004
+    num_points_y: Annotated[int, Is[lambda x: x >= 2]],  # noqa: PLR2004
 ) -> tuple[jtFloat[npt.NDArray, "num_vertices dim"], jtInt[npt.NDArray, "num_simplices 3"]]:
     """Create a simple test mesh with Scipy's Delaunay functionality.
 

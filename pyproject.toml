@@ -21,18 +21,6 @@ urls = { repository = "https://github.com/maximilian-kruse/Eikonax", documentati
 
 
 # --------------------------------------------------------------------------------------------------
-dependencies = [
-  "beartype>=0.23",
-  "equinox>=0.13",
-  "jax>=0.12",
-  "jaxtyping>=0.3",
-  "numpy>=2.5",
-  "rustworkx>=0.18",
-  "scipy>=1.18",
-]
-
-
-# --------------------------------------------------------------------------------------------------
 [build-system]
 requires = ["hatchling", "hatch-vcs"]
 build-backend = "hatchling.build"
@@ -64,7 +52,7 @@ pytest-cov = ">=7.1"
 pytest-xdist = ">=3.9"
 
 [tool.pixi.feature.test.tasks]
-test = "pytest"
+test = "pytest -n 2"
 
 [tool.pixi.feature.dev.dependencies]
 pre-commit = ">=4.7"
@@ -75,7 +63,6 @@ format = "ruff format src test"
 lint = "ruff check src test"
 
 [tool.pixi.feature.docs.dependencies]
-git-cliff = ">=2.14"
 mkdocs-material = ">=9.8"
 mkdocs-autorefs = ">=1.4"
 mkdocstrings-python = ">=2.0"
@@ -120,15 +107,12 @@ ignore = [
   "F722",
   "F821",
   "ISC001",
-  "PD008",
-  "PD011",
-  "PLR2004",
   "PT003",
   "RET504",
   "S101",
   "TRY003",
 ]
-per-file-ignores = { "test/*" = ["ANN001", "ANN201", "D100", "D103", "D104", "INP001", "SLF001"] }
+per-file-ignores = { "test/*" = ["ANN001", "ANN201", "D100", "D103", "D104", "INP001", "PLR2004", "SLF001"] }
 pydocstyle.convention = "google"
 
 
@@ -137,6 +121,8 @@ pydocstyle.convention = "google"
 testpaths = ["test"]
 addopts = [
   "-v",
+  "--strict-markers",
+  "--strict-config",
   "--import-mode=importlib",
   "--cov=eikonax",
   "--cov-config=.coveragerc",

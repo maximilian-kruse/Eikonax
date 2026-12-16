@@ -130,27 +130,27 @@ output_partial_solution, output_partial_tensor = eikonax_derivator.compute_parti
 ```
 
 $\mathbf{G}_u$ and $\mathbf{G}_M$ are returned using Eikonax's custom sparse data structures from the
-[`linalg`][eikonax.linalg] module. These structures are designed to efficiently represent the sparse 
+[`linalg`][eikonax.linalg] module. These structures are designed to efficiently represent the sparse
 derivatives while maintaining JAX compatibility.
 
-$\mathbf{G}_u$ is returned as an [`EikonaxSparseMatrix`][eikonax.linalg.EikonaxSparseMatrix] with shape 
-$N_V \times N_V$. This is a COO-style sparse matrix representation using JAX arrays that stores row 
+$\mathbf{G}_u$ is returned as an [`EikonaxSparseMatrix`][eikonax.linalg.EikonaxSparseMatrix] with shape
+$N_V \times N_V$. This is a COO-style sparse matrix representation using JAX arrays that stores row
 indices, column indices, and values separately.
 
-$\mathbf{G}_M$ is returned as a [`DerivatorSparseTensor`][eikonax.linalg.DerivatorSparseTensor], which 
-stores the partial derivatives with respect to the metric tensor field. For each incidence of a vertex 
-and an adjacent simplex, it contains the derivative contribution in a dense local format (shape 
+$\mathbf{G}_M$ is returned as a [`DerivatorSparseTensor`][eikonax.linalg.DerivatorSparseTensor], which
+stores the partial derivatives with respect to the metric tensor field. For each incidence of a vertex
+and an adjacent simplex, it contains the derivative contribution in a dense local format (shape
 $N_I \times d \times d$) along with the vertex and global simplex index of the incidence.
 
-To compute the total derivative $\mathbf{G}_m$ according to the chain rule, we require the tensor field 
+To compute the total derivative $\mathbf{G}_m$ according to the chain rule, we require the tensor field
 Jacobian $\frac{d\mathbf{M}}{d\mathbf{m}}$. This is provided by the tensor field component through the
 [`assemble_jacobian`][eikonax.tensorfield.TensorField.assemble_jacobian] method,
 ```py
 tensor_partial_parameter = tensor_field_object.assemble_jacobian(parameter_vector)
 ```
-The Jacobian $\frac{d\mathbf{M}}{d\mathbf{m}}$ is returned as a 
-[`TensorfieldSparseTensor`][eikonax.linalg.TensorfieldSparseTensor], which stores derivative values 
-of shape $N_S \times d \times d \times \texttt{num_params_mapped}$ together with parameter indices 
+The Jacobian $\frac{d\mathbf{M}}{d\mathbf{m}}$ is returned as a
+[`TensorfieldSparseTensor`][eikonax.linalg.TensorfieldSparseTensor], which stores derivative values
+of shape $N_S \times d \times d \times \texttt{num_params_mapped}$ together with parameter indices
 indicating which global parameters each simplex depends on.
 
 We can now obtain $\mathbf{G}_m$ via the tensor contraction function provided by Eikonax,
@@ -161,17 +161,17 @@ output_partial_parameter = linalg.contract_derivative_tensors(
     output_partial_tensor, tensor_partial_parameter
 )
 ```
-which efficiently contracts the two sparse tensors and returns an 
+which efficiently contracts the two sparse tensors and returns an
 [`EikonaxSparseMatrix`][eikonax.linalg.EikonaxSparseMatrix] with shape $N_V \times M$
 
 
 ## Derivative Solver
 With the partial derivatives, we can now set up a sparse, block-triangular equation system for computing discrete adjoints (it is triangular up to small blocks of mutually dependent vertices, which occur on triangles that are obtuse in the metric of the tensor field),
-and subsequently the gradient $\mathbf{g}$. The rational behind this procedure is explained in more detail 
-[here][eikonax.derivator.DerivativeSolver]. 
+and subsequently the gradient $\mathbf{g}$. The rational behind this procedure is explained in more detail
+[here][eikonax.derivator.DerivativeSolver].
 
-The [`DerivativeSolver`][eikonax.derivator.DerivativeSolver] requires the partial derivative 
-$\mathbf{G}_u$ in SciPy sparse format. We convert the [`EikonaxSparseMatrix`][eikonax.linalg.EikonaxSparseMatrix] 
+The [`DerivativeSolver`][eikonax.derivator.DerivativeSolver] requires the partial derivative
+$\mathbf{G}_u$ in SciPy sparse format. We convert the [`EikonaxSparseMatrix`][eikonax.linalg.EikonaxSparseMatrix]
 using the [`convert_to_scipy_sparse`][eikonax.linalg.convert_to_scipy_sparse] utility function,
 ```py
 output_partial_solution_scipy = linalg.convert_to_scipy_sparse(output_partial_solution)
@@ -189,8 +189,8 @@ loss_grad = np.ones(solution.values.size)
 adjoint = derivative_solver.solve_backward(loss_grad)
 ```
 
-We then obtain the gradient by simple multiplication of the adjoint with $\mathbf{G}_m$. Since 
-$\mathbf{G}_m$ is an [`EikonaxSparseMatrix`][eikonax.linalg.EikonaxSparseMatrix], we convert it to 
+We then obtain the gradient by simple multiplication of the adjoint with $\mathbf{G}_m$. Since
+$\mathbf{G}_m$ is an [`EikonaxSparseMatrix`][eikonax.linalg.EikonaxSparseMatrix], we convert it to
 SciPy format for the matrix-vector multiplication,
 
 ```py
