@@ -45,18 +45,18 @@ class UnreachedVerticesWarning(UserWarning):
 class SolverData:
     """Settings for the initialization of the Eikonax Solver.
 
-    See the [tutorial notebooks](https://github.com/maximilian-kruse/Eikonax/tree/main/examples)
+    See the `tutorial notebooks <https://github.com/maximilian-kruse/Eikonax/tree/main/examples>`__
     for more detailed explanations.
 
     Args:
         loop (loops.AbstractLoop): Loop over the global update operator, with its own settings. One
-            of [`JittedForLoop`][eikonax.loops.JittedForLoop],
-            [`JittedWhileLoop`][eikonax.loops.JittedWhileLoop], or
-            [`NonJittedWhileLoop`][eikonax.loops.NonJittedWhileLoop].
+            of :class:`~eikonax.loops.JittedForLoop`,
+            :class:`~eikonax.loops.JittedWhileLoop`, or
+            :class:`~eikonax.loops.NonJittedWhileLoop`.
         max_value (Real): Maximum value for the initialization of the solution vector.
         update_rule (corefunctions.AbstractUpdateRule): Treatment of the update parameters,
-            either [`HardUpdateRule`][eikonax.corefunctions.HardUpdateRule] or
-            [`SoftUpdateRule`][eikonax.corefunctions.SoftUpdateRule]. The same object has to be
+            either :class:`~eikonax.corefunctions.HardUpdateRule` or
+            :class:`~eikonax.corefunctions.SoftUpdateRule`. The same object has to be
             passed to the partial derivator for consistent derivatives.
     """
 
@@ -70,7 +70,7 @@ class SolverData:
 class Solution:
     """Eikonax solution object, returned by the solver.
 
-    See the [tutorial notebooks](https://github.com/maximilian-kruse/Eikonax/tree/main/examples)
+    See the `tutorial notebooks <https://github.com/maximilian-kruse/Eikonax/tree/main/examples>`__
     for more detailed explanations.
 
     Args:
@@ -79,10 +79,10 @@ class Solution:
         tolerance (jax.Array): Supremum norm of the difference between the last two iterates.
         num_unreached (int): Number of vertices that still have `max_value`, i.e., that were not
             (yet) reached by the wave of any initial site, see
-            [`UnreachedVerticesWarning`][eikonax.solver.UnreachedVerticesWarning].
+            :class:`~eikonax.solver.UnreachedVerticesWarning`.
         converged (bool | None): Whether the solver reached its tolerance. A solver that stops at
             the maximum number of iterations does not fail, it returns the partial solution with
-            `converged=False` and issues a [`ConvergenceWarning`][eikonax.loops.ConvergenceWarning].
+            `converged=False` and issues a :class:`~eikonax.loops.ConvergenceWarning`.
             `None` for loops with a fixed number of iterations, which have no convergence
             criterion.
     """
@@ -98,29 +98,31 @@ class Solution:
 class Solver(eqx.Module):
     r"""Eikonax solver class.
 
-    The solver class is the main component for computing the solution $u$ of the Eikonal equation
-    for given geometry $\Omega$ of dimension $d$, tensor field $\mathbf{M}$, and initial sites
-    $\Gamma$,
+    The solver class is the main component for computing the solution :math:`u` of the Eikonal
+    equation for given geometry :math:`\Omega` of dimension :math:`d`, tensor field
+    :math:`\mathbf{M}`, and initial sites :math:`\Gamma`,
 
-    $$
-    \begin{gather*}
-    \sqrt{\big(\nabla u(\mathbf{x}),\mathbf{M}(\mathbf{x})\nabla u(\mathbf{x})\big)} = 1,\quad
-    \mathbf{x}\in\Omega, \\
-    \nabla u(\mathbf{x}) \cdot \mathbf{n}(\mathbf{x}) \geq 0,\quad \mathbf{x}\in\partial\Omega, \\
-    u(\mathbf{x}_0) = u_0,\quad \mathbf{x}_0 \in \Gamma.
-    \end{gather*}
-    $$
+    .. math::
+       :nowrap:
+
+       \begin{gather*}
+       \sqrt{\big(\nabla u(\mathbf{x}),\mathbf{M}(\mathbf{x})\nabla u(\mathbf{x})\big)} = 1,\quad
+       \mathbf{x}\in\Omega, \\
+       \nabla u(\mathbf{x}) \cdot \mathbf{n}(\mathbf{x}) \geq 0,\quad
+       \mathbf{x}\in\partial\Omega, \\
+       u(\mathbf{x}_0) = u_0,\quad \mathbf{x}_0 \in \Gamma.
+       \end{gather*}
 
     On the discrete level, we assume that the eikonal equation is solved on a triangulation formed
-    by $N_V$ vertices and $N_S$ associated triangles. This means that for a tensor field
-    $\mathbf{M}\in\mathbb{R}^{N_S\times d\times d}$, the solver computes a solution vector
-    $\mathbf{u}\in\mathbb{R}^{N_V}$ through iterative updates
+    by :math:`N_V` vertices and :math:`N_S` associated triangles. This means that for a tensor field
+    :math:`\mathbf{M}\in\mathbb{R}^{N_S\times d\times d}`, the solver computes a solution vector
+    :math:`\mathbf{u}\in\mathbb{R}^{N_V}` through iterative updates
 
-    $$
-        \mathbf{u}^{(j+1)} = \mathbf{G}(\mathbf{u}^{(j)}, \mathbf{M}),
-    $$
+    .. math::
 
-    where global update function $\mathbf{G}$ is derived from Godunov-type upwinding
+       \mathbf{u}^{(j+1)} = \mathbf{G}(\mathbf{u}^{(j)}, \mathbf{M}),
+
+    where global update function :math:`\mathbf{G}` is derived from Godunov-type upwinding
     principles. The solver can either be run with a fixed number of iterations, or until a
     user-defined tolerance for the difference between two consecutive iterates in supremum norm is
     undercut.
@@ -130,10 +132,11 @@ class Solver(eqx.Module):
     updates for all vertices per triangle. This allows establishing causality in the final solution,
     which is important for the efficient computation of parametric derivatives.
     The solver class computes the global update with vectorized forms of the methods implemented in
-    the [`corefunctions`][eikonax.corefunctions] module. The iteration over this update is
-    delegated to the loop object in the solver settings, see the [`loops`][eikonax.loops] module.
+    the :mod:`~eikonax.corefunctions` module. The iteration over this update is
+    delegated to the loop object in the solver settings, see the :mod:`~eikonax.loops` module.
 
-    !!! info "Precision"
+    .. admonition:: Precision
+
         Eikonax computes in single precision (`float32`) by design. Inputs are converted, and the
         solution values and all derivatives are `float32`, also if the `jax_enable_x64` flag of JAX
         is set. Double precision is not supported.
@@ -142,10 +145,6 @@ class Solver(eqx.Module):
         mesh_data (preprocessing.MeshData): Vertex-based mesh data.
         solver_data (SolverData): Settings for the solver.
         initial_sites (preprocessing.InitialSites): Vertices and values for source points.
-
-    Methods:
-        run: Main interface for Eikonax runs.
-        initial_guess: Initial solution vector of the iteration.
     """
 
     # Equinox modules are data classes, so specify attributes on class level
@@ -163,12 +162,12 @@ class Solver(eqx.Module):
         The method validates the inputs, initializes the solution vector, and iterates the global
         update with the loop from the solver settings.
 
-        !!! note
-            The solver expects the metric tensor field as used in the inner product for the
-            update stencil of the eikonal equation. This is the **INVERSE** of the conductivity
-            tensor, which is the actual tensor field in the eikonal equation. The
-            [`Tensorfield`][eikonax.tensorfield.TensorField] component provides the inverse tensor
-            field.
+        .. note::
+
+            The solver expects the metric tensor field as used in the inner product for the update
+            stencil of the eikonal equation. This is the **INVERSE** of the conductivity tensor,
+            which is the actual tensor field in the eikonal equation. The :class:`Tensorfield
+            <eikonax.tensorfield.TensorField>` component provides the inverse tensor field.
 
         Args:
             tensor_field (jax.Array): Metric tensor field for which to solve the Eikonal equation,
@@ -181,9 +180,9 @@ class Solver(eqx.Module):
         Warns:
             ConvergenceWarning: If a loop with a tolerance reaches its maximum number of
                 iterations before the tolerance, see
-                [`ConvergenceWarning`][eikonax.loops.ConvergenceWarning].
+                :class:`~eikonax.loops.ConvergenceWarning`.
             UnreachedVerticesWarning: If vertices still have `max_value` after a converged solve,
-                see [`UnreachedVerticesWarning`][eikonax.solver.UnreachedVerticesWarning].
+                see :class:`~eikonax.solver.UnreachedVerticesWarning`.
 
         Returns:
             Solution: Eikonax solution object.
@@ -245,7 +244,7 @@ class Solver(eqx.Module):
         All vertices start at `max_value`, except for the initial sites, which start at their
         initial values. As updates can only lower a value, a vertex that has exactly its initial
         value after a run was never updated by its neighbors, see
-        [`PartialDerivator`][eikonax.derivator.PartialDerivator].
+        :class:`~eikonax.derivator.PartialDerivator`.
 
         Returns:
             jax.Array: Initial solution vector
@@ -265,7 +264,7 @@ class Solver(eqx.Module):
         """Given a current state and tensor field, compute a new solution vector.
 
         The update candidates from all adjacent triangles of all vertices are evaluated with the
-        functions in the [`corefunctions`][eikonax.corefunctions] module. The new value of each
+        functions in the :mod:`~eikonax.corefunctions` module. The new value of each
         vertex is the minimum of its candidates and of its current value.
 
         Args:
