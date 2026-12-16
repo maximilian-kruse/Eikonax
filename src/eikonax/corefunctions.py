@@ -2,22 +2,6 @@
 
 This module contains atomic functions that make up the Eikonax solver routines. They (and their
 automatic derivatives computed with JAX) are further used to evaluate parametric derivatives.
-
-Classes:
-    AbstractUpdateRule: Interface for the treatment of the update parameter
-    HardUpdateRule: Discard update parameters outside of the feasible interval
-    SoftUpdateRule: Map update parameters smoothly to the feasible interval
-
-Functions:
-    compute_softminmax: Smooth double ReLU-type approximation that restricts a variable to the
-        interval [0, 1].
-    compute_edges: Compute the edges of a triangle from vertex indices and coordinates.
-    compute_fixed_update: Compute update for a given vertex, triangle, and update parameter.
-    compute_simplex_update_candidates: Compute all possible update candidates from an adjacent
-        triangle.
-    gather_incidence_data: Gather the local data of the update for all incidences of vertices and
-        triangles.
-    compute_update_candidates: Compute all update candidates for all vertices.
 """
 
 from abc import abstractmethod
@@ -38,35 +22,7 @@ type _PositiveReal = Annotated[Real, Is[lambda x: x > 0]]
 
 # ==================================================================================================
 @jax.custom_gradient
-def compute_softminmax(value, order):  # noqa: ANN001,ANN201
-    r"""Smooth double ReLU-type approximation that restricts a variable to the interval $[0, 1]$.
-
-    Given an input value $x$ and an order parameter $\kappa > 0$, the method performs a
-    differentiable transformation according to
-
-    $$
-    \begin{gather*}
-        f_{\text{lb}}(x) = \frac{1}{\kappa}\log\Big[ 1 + \exp\big( \kappa x \big) \Big], \\
-        f_{\text{ub}}(x) = 1 - \frac{1}{\kappa}\log\Big[ 1 + \exp\big( -\kappa(x-1) \big) \Big], \\
-        \tilde{\phi}(x) = f_{\text{ub}}(f_{\text{lb}}(x)), \\
-        \phi_{\text{lb}} = 1 - \frac{\log\big(1+\exp(\kappa)\big)}{\kappa} < 0, \\
-        \phi(x) = \frac{\tilde{\phi}(x) - \phi_{\text{lb}}}{1-\phi_{\text{lb}}}.
-    \end{gather*}
-    $$
-
-    The method is numerically stable, obeys the value range, and does not introduce any new extrema.
-
-    !!! note
-        The function is not typed to avoid issues with the beartype type checker in combination
-        with JAX's `custom_gradient` decorator.
-
-    Args:
-        value (jax.Array): variable to restrict to range [0,1]
-        order (int): Approximation order of the smooth approximation
-
-    Returns:
-        jax.Array: Smoothed/restricted value
-    """
+def _compute_softminmax(value, order):  # noqa: ANN001,ANN202
     lower_bound = -jnp.log(1 + jnp.exp(-order)) / order
     soft_value = jnp.where(
         value <= 0,
@@ -93,6 +49,41 @@ def compute_softminmax(value, order):  # noqa: ANN001,ANN201
 
 
 # --------------------------------------------------------------------------------------------------
+def compute_softminmax(value, order):  # noqa: ANN001,ANN201
+    r"""Smooth double ReLU-type approximation that restricts a variable to :math:`[0, 1]`.
+
+    Given an input value :math:`x` and an order parameter :math:`\kappa > 0`, the method performs a
+    differentiable transformation according to
+
+    .. math::
+       :nowrap:
+
+       \begin{gather*}
+       f_{\text{lb}}(x) = \frac{1}{\kappa}\log\Big[ 1 + \exp\big( \kappa x \big) \Big], \\
+       f_{\text{ub}}(x) = 1 - \frac{1}{\kappa}\log\Big[ 1 + \exp\big( -\kappa(x-1) \big) \Big], \\
+       \tilde{\phi}(x) = f_{\text{ub}}(f_{\text{lb}}(x)), \\
+       \phi_{\text{lb}} = 1 - \frac{\log\big(1+\exp(\kappa)\big)}{\kappa} < 0, \\
+       \phi(x) = \frac{\tilde{\phi}(x) - \phi_{\text{lb}}}{1-\phi_{\text{lb}}}.
+       \end{gather*}
+
+    The method is numerically stable, obeys the value range, and does not introduce any new extrema.
+
+    .. note::
+
+        The function is not typed to avoid issues with the beartype type checker in combination
+        with JAX's `custom_gradient` decorator.
+
+    Args:
+        value (jax.Array): variable to restrict to range [0,1]
+        order (int): Approximation order of the smooth approximation
+
+    Returns:
+        jax.Array: Smoothed/restricted value
+    """
+    return _compute_softminmax(value, order)
+
+
+# --------------------------------------------------------------------------------------------------
 def compute_edges(
     i: jtInt[jax.Array, ""],
     j: jtInt[jax.Array, ""],
@@ -108,9 +99,10 @@ def compute_edges(
         vertices (jax.Array): Coordinates of all vertices
 
     Returns:
-        tuple[jax.Array, jax.Array, jax.Array]: Triangle edge vectors $\mathbf{e}_{ji} =
-            \mathbf{x}_i - \mathbf{x}_j$, $\mathbf{e}_{ki} = \mathbf{x}_i - \mathbf{x}_k$, and
-            $\mathbf{e}_{jk} = \mathbf{x}_k - \mathbf{x}_j$, in this order
+        tuple[jax.Array, jax.Array, jax.Array]: Triangle edge vectors
+        :math:`\mathbf{e}_{ji} = \mathbf{x}_i - \mathbf{x}_j`,
+        :math:`\mathbf{e}_{ki} = \mathbf{x}_i - \mathbf{x}_k`, and
+        :math:`\mathbf{e}_{jk} = \mathbf{x}_k - \mathbf{x}_j`, in this order
     """
     e_ji = vertices[i] - vertices[j]
     e_ki = vertices[i] - vertices[k]
@@ -127,47 +119,51 @@ def _compute_optimal_update_parameters(
     r"""Compute the optimal update parameter for the solution of the Eikonal equation.
 
     The function works for the update within a given triangle. The solutions of the unconstrained
-    minimization problem are given as the roots of a quadratic polynomial. For the vertex $i$ to be
-    updated from the triangle $(i, j, k)$, the edges are $\mathbf{e}_{ji} = \mathbf{x}_i -
-    \mathbf{x}_j$ and $\mathbf{e}_{jk} = \mathbf{x}_k - \mathbf{x}_j$. For the local conductivity
-    tensor $M_s$ for the given simplex (the function receives its inverse, the metric), the set of
-    known solution values $\mathbf{U}_{jk}$, and the simplex edges $\mathbf{E}_{ijk}$, we have that
+    minimization problem are given as the roots of a quadratic polynomial. For the vertex :math:`i`
+    to be updated from the triangle :math:`(i, j, k)`, the edges are
+    :math:`\mathbf{e}_{ji} = \mathbf{x}_i - \mathbf{x}_j` and
+    :math:`\mathbf{e}_{jk} = \mathbf{x}_k - \mathbf{x}_j`. For the local conductivity tensor
+    :math:`M_s` for the given simplex (the function receives its inverse, the metric), the set of
+    known solution values :math:`\mathbf{U}_{jk}`, and the simplex edges :math:`\mathbf{E}_{ijk}`,
+    we have that
 
-    $$
-        \lambda_{1/2}(\mathbf{M}_{s},\mathbf{U}_{jk},\mathbf{E}_{ijk}) =
-        \frac{(\mathbf{e}_{jk},\mathbf{M}_{s}^{-1}\mathbf{e}_{ji})
-        \pm c(\mathbf{M}_{s},\mathbf{U}_{jk},\mathbf{E}_{ijk})}{(\mathbf{e}_{jk},
-        \mathbf{M}_{s}^{-1}\mathbf{e}_{jk})},
-    $$
+    .. math::
+
+       \lambda_{1/2}(\mathbf{M}_{s},\mathbf{U}_{jk},\mathbf{E}_{ijk}) =
+       \frac{(\mathbf{e}_{jk},\mathbf{M}_{s}^{-1}\mathbf{e}_{ji})
+       \pm c(\mathbf{M}_{s},\mathbf{U}_{jk},\mathbf{E}_{ijk})}{(\mathbf{e}_{jk},
+       \mathbf{M}_{s}^{-1}\mathbf{e}_{jk})},
 
     with
 
-    $$
-        c(\mathbf{M}_{s},\mathbf{U}_{jk},\mathbf{E}_{ijk}) =
-        (u_k - u_j) \sqrt{\frac{(\mathbf{e}_{jk},\mathbf{M}_{s}^{-1}\mathbf{e}_{jk})
-        (\mathbf{e}_{ji},\mathbf{M}_{s}^{-1}\mathbf{e}_{ji})
-        - (\mathbf{e}_{jk},\mathbf{M}_{s}^{-1}\mathbf{e}_{ji})^2}
-        {(\mathbf{e}_{jk},\mathbf{M}_{s}^{-1}\mathbf{e}_{jk}) - (u_k - u_j)^2}}.
-    $$
+    .. math::
 
-    These roots may or may not lie inside the feasible region $[0,1]$. The function returns both
-    solutions, which are then further processed in the calling wrapper. Only one of the two roots,
-    $\lambda_2$ for the sign convention above, is a stationary point of the update, the other one
-    solves the squared stationarity condition, but not the original one. Keeping it is harmless: the
-    update is evaluated for every candidate, and the minimum is taken, so a spurious candidate
-    only gives a valid upper bound. If $(u_k - u_j)^2 \geq (\mathbf{e}_{jk},
-    \mathbf{M}_{s}^{-1}\mathbf{e}_{jk})$, the roots are imaginary, and the update is attained at
-    the boundary of $[0,1]$. They are then returned as $\pm\infty$.
+       c(\mathbf{M}_{s},\mathbf{U}_{jk},\mathbf{E}_{ijk}) =
+       (u_k - u_j) \sqrt{\frac{(\mathbf{e}_{jk},\mathbf{M}_{s}^{-1}\mathbf{e}_{jk})
+       (\mathbf{e}_{ji},\mathbf{M}_{s}^{-1}\mathbf{e}_{ji})
+
+       - (\mathbf{e}_{jk},\mathbf{M}_{s}^{-1}\mathbf{e}_{ji})^2}
+       {(\mathbf{e}_{jk},\mathbf{M}_{s}^{-1}\mathbf{e}_{jk}) - (u_k - u_j)^2}}.
+
+    These roots may or may not lie inside the feasible region :math:`[0,1]`. The function returns
+    both solutions, which are then further processed in the calling wrapper. Only one of the two
+    roots, :math:`\lambda_2` for the sign convention above, is a stationary point of the update, the
+    other one solves the squared stationarity condition, but not the original one. Keeping it is
+    harmless: the update is evaluated for every candidate, and the minimum is taken, so a spurious
+    candidate only gives a valid upper bound. If
+    :math:`(u_k - u_j)^2 \geq (\mathbf{e}_{jk}, \mathbf{M}_{s}^{-1}\mathbf{e}_{jk})`, the roots are
+    imaginary, and the update is attained at the boundary of :math:`[0,1]`. They are then returned
+    as :math:`\pm\infty`.
 
     Args:
-        solution_values (jax.Array): Solution values $(u_j, u_k)$ at the opposite vertices
+        solution_values (jax.Array): Solution values :math:`(u_j, u_k)` at the opposite vertices
         parameter_tensor (jax.Array): Metric tensor of the triangle, i.e., the inverse of the
-            conductivity tensor $\mathbf{M}_s$
+            conductivity tensor :math:`\mathbf{M}_s`
         edges (tuple[jax.Array, jax.Array, jax.Array]): Edge vectors of the triangle, see
-            [`compute_edges`][eikonax.corefunctions.compute_edges]
+            :func:`~eikonax.corefunctions.compute_edges`
 
     Returns:
-        tuple[jax.Array, jax.Array]: The two roots $\lambda_1$ and $\lambda_2$
+        tuple[jax.Array, jax.Array]: The two roots :math:`\lambda_1` and :math:`\lambda_2`
     """
     u_j, u_k = solution_values
     e_ji, _, e_jk = edges
@@ -202,20 +198,21 @@ def compute_fixed_update(
 
     The update value is given by the solution at a point on the edge between the opposite vertices,
     plus the travel time from that point to the vertices under consideration. For a local metric
-    tensor $M_s$ for the given simplex, the set of known solution values $\mathbf{U}_{jk}$, the
-    simplex edges $\mathbf{E}_{ijk}$, and an optimal update parameter $\lambda$, it reads
+    tensor :math:`M_s` for the given simplex, the set of known solution values
+    :math:`\mathbf{U}_{jk}`, the simplex edges :math:`\mathbf{E}_{ijk}`, and an optimal update
+    parameter :math:`\lambda`, it reads
 
-    $$
-        G_{\text{fix}}(\lambda,\mathbf{M}_s,\mathbf{U}_{jk}, \mathbf{E}_{ijk}) =
-        u_j + \lambda (u_k-u_j) + \sqrt{\big((\mathbf{e}_{ji} - \lambda\mathbf{e}_{jk}),
-        \mathbf{M}_{s}^{-1}(\mathbf{e}_{ji} - \lambda\mathbf{e}_{jk})\big)}
-    $$
+    .. math::
+
+       G_{\text{fix}}(\lambda,\mathbf{M}_s,\mathbf{U}_{jk}, \mathbf{E}_{ijk}) =
+       u_j + \lambda (u_k-u_j) + \sqrt{\big((\mathbf{e}_{ji} - \lambda\mathbf{e}_{jk}),
+       \mathbf{M}_{s}^{-1}(\mathbf{e}_{ji} - \lambda\mathbf{e}_{jk})\big)}
 
     Args:
         solution_values (jax.Array): Current solution values at opposite vertices j and k,
             as per the previous iteration
         parameter_tensor (jax.Array): Metric tensor of the current triangle, i.e., the inverse of
-            the conductivity tensor $\mathbf{M}_s$
+            the conductivity tensor :math:`\mathbf{M}_s`
         lambda_value (jax.Array): Optimal update parameter
         edges (tuple[jax.Array, jax.Array, jax.Array]): Edge vectors of the triangle under
             consideration
@@ -233,27 +230,24 @@ def compute_fixed_update(
 
 # ==================================================================================================
 class AbstractUpdateRule(eqx.Module):
-    r"""ABC interface contract for the treatment of the update parameter $\lambda$.
+    r"""ABC interface contract for the treatment of the update parameter :math:`\lambda`.
 
-    In every triangle, the update of a vertex is a minimization over the position $\lambda$ of the
-    characteristic's foot point on the opposite edge. The optimal parameters have a closed form,
-    but need to be restricted to the feasible interval $[0, 1]$. How this is done is the
-    only difference between the concrete rules: a hard rule discards infeasible parameters, a soft
-    rule maps them smoothly, which makes the update continuously differentiable.
+    In every triangle, the update of a vertex is a minimization over the position :math:`\lambda` of
+    the characteristic's foot point on the opposite edge. The optimal parameters have a closed form,
+    but need to be restricted to the feasible interval :math:`[0, 1]`. How this is done is the only
+    difference between the concrete rules: a hard rule discards infeasible parameters, a soft rule
+    maps them smoothly, which makes the update continuously differentiable.
 
     The solver and the partial derivator must use the same rule, otherwise the computed derivatives
     do not belong to the computed solution. Both components therefore take an update rule object,
     instead of separate settings.
 
     Update rules are differentiated with JAX to compute the partial derivatives of the update
-    operator in the [`PartialDerivator`][eikonax.derivator.PartialDerivator]. Implementations
+    operator in the :class:`~eikonax.derivator.PartialDerivator`. Implementations
     therefore need finite derivatives for all inputs, including the branches of a `jnp.where` that
     are not selected, as `0 * inf` or `0 * nan` would otherwise spoil the derivatives. This is
     relevant, e.g., for imaginary roots of the update parameter, see
-    [`_compute_optimal_update_parameters`][eikonax.corefunctions._compute_optimal_update_parameters].
-
-    Methods:
-        update_parameters: Interface for the computation of all update parameter candidates
+    ``_compute_optimal_update_parameters``.
     """
 
     # ----------------------------------------------------------------------------------------------
@@ -268,9 +262,9 @@ class AbstractUpdateRule(eqx.Module):
     ) -> jtFloat[jax.Array, "4"]:
         r"""Interface for the computation of all update parameter candidates.
 
-        The array always has four entries: the two vertices of the opposite edge ($\lambda = 0$
-        and $\lambda = 1$) and the two stationary points of the update. Infeasible candidates
-        are marked with $-1$.
+        The array always has four entries: the two vertices of the opposite edge
+        (:math:`\lambda = 0` and :math:`\lambda = 1`) and the two stationary points of the update.
+        Infeasible candidates are marked with :math:`-1`.
 
         Args:
             solution_values (jax.Array): Solution values at the other two vertices of the triangle
@@ -293,10 +287,9 @@ class HardUpdateRule(AbstractUpdateRule):
     """Discard update parameters outside of the feasible interval.
 
     The unconstrained solutions of the optimization problem for the update parameter, see
-    [`_compute_optimal_update_parameters`][eikonax.corefunctions._compute_optimal_update_parameters],
-    are kept if they lie strictly inside $(0, 1)$, and are masked with -1 otherwise. The update
-    value is continuous, but its derivative jumps where a candidate becomes infeasible.
-    The boundary values $0$ and $1$ are always candidates.
+    ``_compute_optimal_update_parameters``, are kept if they lie strictly inside :math:`(0, 1)`, and
+    are masked with -1 otherwise. The update value is continuous, but its derivative jumps where a
+    candidate becomes infeasible. The boundary values :math:`0` and :math:`1` are always candidates.
     """
 
     @override
@@ -308,7 +301,7 @@ class HardUpdateRule(AbstractUpdateRule):
             jtFloat[jax.Array, "dim"], jtFloat[jax.Array, "dim"], jtFloat[jax.Array, "dim"]
         ],
     ) -> jtFloat[jax.Array, "4"]:
-        r"""Compute update parameter candidates with hard restriction to $[0, 1]$.
+        r"""Compute update parameter candidates with hard restriction to :math:`[0, 1]`.
 
         Args:
             solution_values (jax.Array): Solution values at the other two vertices of the triangle
@@ -316,7 +309,7 @@ class HardUpdateRule(AbstractUpdateRule):
             edges (tuple[jax.Array, jax.Array, jax.Array]): Edge vectors of the triangle
 
         Returns:
-            jax.Array: Update parameter candidates $(0, 1, \lambda_1, \lambda_2)$
+            jax.Array: Update parameter candidates :math:`(0, 1, \lambda_1, \lambda_2)`
         """
         lambda_1, lambda_2 = _compute_optimal_update_parameters(
             solution_values, parameter_tensor, edges
@@ -334,17 +327,18 @@ class SoftUpdateRule(AbstractUpdateRule):
     """Map update parameters smoothly to the feasible interval.
 
     The unconstrained solutions of the optimization problem for the update parameter, see
-    [`_compute_optimal_update_parameters`][eikonax.corefunctions._compute_optimal_update_parameters],
-    are mapped to $[0, 1]$ by the soft minmax function
-    [`compute_softminmax`][eikonax.corefunctions.compute_softminmax]. Solutions further than
-    `cutoff` away from $[0, 1]$ are masked with -1. This makes the update continuously
+    ``_compute_optimal_update_parameters``,
+    are mapped to :math:`[0, 1]` by the soft minmax function
+    :func:`~eikonax.corefunctions.compute_softminmax`. Solutions further than
+    `cutoff` away from :math:`[0, 1]` are masked with -1. This makes the update continuously
     differentiable, at the price of a bias that decreases with the order. The boundary values
-    $0$ and $1$ are always candidates.
+    :math:`0` and :math:`1` are always candidates.
 
     Attributes:
         order (int): Order of the soft minmax function, see
-            [`compute_softminmax`][eikonax.corefunctions.compute_softminmax]
-        cutoff (Real): Distance from $[0, 1]$ beyond which parameters are considered infeasible
+            :func:`~eikonax.corefunctions.compute_softminmax`
+        cutoff (Real): Distance from :math:`[0, 1]` beyond which parameters are considered
+            infeasible
     """
 
     order: _PositiveInt
@@ -359,7 +353,7 @@ class SoftUpdateRule(AbstractUpdateRule):
             jtFloat[jax.Array, "dim"], jtFloat[jax.Array, "dim"], jtFloat[jax.Array, "dim"]
         ],
     ) -> jtFloat[jax.Array, "4"]:
-        """Compute update parameter candidates with soft restriction to $[0, 1]$.
+        """Compute update parameter candidates with soft restriction to :math:`[0, 1]`.
 
         Args:
             solution_values (jax.Array): Solution values at the other two vertices of the triangle
@@ -401,8 +395,8 @@ def compute_simplex_update_candidates(
     candidates and the corresponding update values. To obey JAX's homogeneous array requirement,
     update values are also computed for infeasible parameter values, and are masked with `jnp.inf`
     afterwards. This function basically collects all results from the
-    [`update_parameters`][eikonax.corefunctions.AbstractUpdateRule.update_parameters]
-    and [`compute_fixed_update`][eikonax.corefunctions.compute_fixed_update] functions.
+    :meth:`~eikonax.corefunctions.AbstractUpdateRule.update_parameters`
+    and :func:`~eikonax.corefunctions.compute_fixed_update` functions.
 
     Args:
         solution_values (jax.Array): Solution values at the other two vertices of the triangle
@@ -412,7 +406,7 @@ def compute_simplex_update_candidates(
 
     Returns:
         jax.Array: Update values for all four update parameter candidates, infeasible candidates
-            are masked with jnp.inf
+        are masked with jnp.inf
     """
     lambda_array = update_rule.update_parameters(solution_values, parameter_tensor, edges)
     update_candidates = jax.vmap(compute_fixed_update, in_axes=(None, None, 0, None))(
@@ -447,8 +441,8 @@ def gather_incidence_data(
 
     Returns:
         tuple[jax.Array, jax.Array, tuple[jax.Array, jax.Array, jax.Array]]: For every incidence,
-            the solution values at the two other vertices of the triangle, the tensor of the
-            triangle, and the three edge vectors of the triangle
+        the solution values at the two other vertices of the triangle, the tensor of the
+        triangle, and the three edge vectors of the triangle
     """
     solution_values = solution_vector[adjacency_data[:, 1:3]]
     parameter_tensors = tensor_field[adjacency_data[:, 3]]
@@ -469,7 +463,7 @@ def compute_update_candidates(
     """Compute all update candidates for all vertices.
 
     This method combines all updates from adjacent triangles, as computed in the function
-    [`compute_simplex_update_candidates`][eikonax.corefunctions.compute_simplex_update_candidates],
+    :func:`~eikonax.corefunctions.compute_simplex_update_candidates`,
     for all incidences of vertices and triangles. Infeasible candidates are masked with `jnp.inf`.
 
     Args:
@@ -481,7 +475,7 @@ def compute_update_candidates(
 
     Returns:
         jax.Array: All possible update values for every incidence of a vertex and an adjacent
-            triangle, infeasible candidates are masked with jnp.inf
+        triangle, infeasible candidates are masked with jnp.inf
     """
     solution_values, parameter_tensors, edges = gather_incidence_data(
         old_solution_vector, tensor_field, adjacency_data, vertices
