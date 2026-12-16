@@ -50,6 +50,10 @@ eikonax = { path = ".", editable = true }
 pytest = ">=9.2"
 pytest-cov = ">=7.1"
 pytest-xdist = ">=3.9"
+# Required to execute the example notebooks
+matplotlib = ">=3.11"
+nbformat = ">=5.10"
+seaborn = ">=0.13"
 
 [tool.pixi.feature.test.tasks]
 test = "pytest -n 2"
@@ -75,7 +79,6 @@ docs-serve = "mkdocs serve"
 jupyter = ">=1.1.1"
 matplotlib = ">=3.11"
 pandas = ">=3.1"
-pyvista = ">=0.49"
 seaborn = ">=0.13"
 
 [tool.pixi.environments]
@@ -112,7 +115,7 @@ ignore = [
   "S101",
   "TRY003",
 ]
-per-file-ignores = { "test/*" = ["ANN001", "ANN201", "D100", "D103", "D104", "INP001", "PLR2004", "SLF001"] }
+per-file-ignores = { "examples/*" = ["T201"], "test/*" = ["ANN001", "ANN201", "D100", "D103", "D104", "INP001", "PLR2004", "SLF001"] }
 pydocstyle.convention = "google"
 
 
