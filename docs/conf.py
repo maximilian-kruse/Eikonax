@@ -1,5 +1,6 @@
 """Sphinx configuration for the Eikonax documentation."""
 
+import ast
 import shutil
 from importlib import metadata
 from pathlib import Path
@@ -49,9 +50,30 @@ nb_execution_mode = "off"
 # -- API documentation -----------------------------------------------------------------------------
 autosummary_generate = True
 autosummary_imported_members = False
-# Equinox reports `equinox._jit` as the module of `filter_jit`-decorated functions while Sphinx
-# runs, so autosummary mistakes them for imports and skips them. They are listed explicitly.
-autosummary_context = {"extra_functions": {"eikonax.linalg": ["contract_derivative_tensors"]}}
+
+
+def _public_functions(package: Path) -> dict[str, list[str]]:
+    """List the public top-level functions of each module, found in the source.
+
+    While Sphinx imports a module, Equinox's `filter_jit` functions turn into bound methods whose
+    `__module__` is `equinox._jit`. Autosummary then mistakes them for imports and skips them. The
+    source tree is not affected by this, so the template merges this list into its own.
+    """
+    functions = {}
+    for path in sorted(package.glob("*.py")):
+        tree = ast.parse(path.read_text())
+        names = [
+            node.name
+            for node in tree.body
+            if isinstance(node, ast.FunctionDef) and not node.name.startswith("_")
+        ]
+        functions[f"{package.name}.{path.stem}"] = names
+    return functions
+
+
+autosummary_context = {
+    "extra_functions": _public_functions(Path(__file__).parents[1] / "src" / "eikonax")
+}
 # Types are documented in the docstrings, annotations (jaxtyping, beartype) are not rendered
 autodoc_typehints = "none"
 autodoc_member_order = "bysource"

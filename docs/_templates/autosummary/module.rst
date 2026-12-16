@@ -1,6 +1,6 @@
 {{ fullname | escape | underline }}
 
-{% set functions = (functions + extra_functions.get(fullname, [])) | sort %}
+{% set functions = (functions + extra_functions.get(fullname, [])) | unique | sort %}
 
 .. automodule:: {{ fullname }}
    :no-members:
