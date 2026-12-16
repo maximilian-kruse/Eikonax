@@ -67,9 +67,32 @@ and run them on all files with `pixi run pre-commit run --all-files`.
 
 ## Documentation
 
-The tutorials are Jupyter notebooks, which are also available in the [examples folder](https://github.com/maximilian-kruse/Eikonax/tree/main/examples) of the repository. The {doc}`Forward Solver <tutorials/forward_solver>` tutorial explains in detail how to set up Eikonax for solving the eikonal equation. {doc}`Parametric Derivatives <tutorials/parametric_derivatives>` demonstrates how to differentiate the solver, given a computed forward solution.
+::::{grid} 1 1 3 3
+:gutter: 3
 
-The {doc}`API reference <api/index>` contains detailed explanations of all software components of Eikonax.
+:::{grid-item-card} Forward Solver
+:link: tutorials/forward_solver
+:link-type: doc
+
+Set up Eikonax and solve the eikonal equation on a triangulated domain.
+:::
+
+:::{grid-item-card} Parametric Derivatives
+:link: tutorials/parametric_derivatives
+:link-type: doc
+
+Differentiate the solver with respect to the tensor field parameters.
+:::
+
+:::{grid-item-card} API Reference
+:link: api/index
+:link-type: doc
+
+Detailed descriptions of all classes and functions in Eikonax.
+:::
+::::
+
+The tutorials are Jupyter notebooks, which are also available in the [examples folder](https://github.com/maximilian-kruse/Eikonax/tree/main/examples) of the repository.
 
 ## License
 

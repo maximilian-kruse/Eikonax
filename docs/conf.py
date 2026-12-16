@@ -23,6 +23,7 @@ extensions = [
     "sphinx.ext.napoleon",
     "sphinx.ext.intersphinx",
     "sphinx_copybutton",
+    "sphinx_design",
     "myst_nb",
 ]
 exclude_patterns = ["_build", "_templates", "**.ipynb_checkpoints"]
