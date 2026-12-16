@@ -1,3 +1,0 @@
-# Mesh Preprocessing
-
-::: eikonax.preprocessing

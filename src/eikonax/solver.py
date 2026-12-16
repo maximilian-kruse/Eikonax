@@ -1,11 +1,4 @@
-"""Eikonax forward solver.
-
-Classes:
-    UnreachedVerticesWarning: Warning for vertices that no initial site has reached
-    SolverData: Settings for the initialization of the Eikonax Solver.
-    Solution: Eikonax solution object, returned by the solver.
-    Solver: Eikonax solver class.
-"""
+"""Eikonax forward solver."""
 
 import warnings
 from dataclasses import dataclass

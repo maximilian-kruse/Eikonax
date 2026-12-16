@@ -1,3 +1,0 @@
-# Tensor Algebra
-
-::: eikonax.linalg

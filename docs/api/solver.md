@@ -1,3 +1,0 @@
-# Forward Solver
-
-::: eikonax.solver
