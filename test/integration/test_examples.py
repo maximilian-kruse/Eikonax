@@ -25,6 +25,12 @@ RTOL = 1e-3
 
 
 # ==================================================================================================
+def _remove_ipython_magics(source: str) -> str:
+    """Drop line magics such as `%config`, which are not Python and have no effect off-screen."""
+    return "\n".join(line for line in source.splitlines() if not line.lstrip().startswith("%"))
+
+
+# ==================================================================================================
 @functools.cache
 def run_notebook(name: str) -> dict:
     """Execute all code cells of an example notebook and return its namespace."""
@@ -34,7 +40,8 @@ def run_notebook(name: str) -> dict:
     with contextlib.chdir(EXAMPLES_DIR):
         for index, cell in enumerate(notebook.cells):
             if cell.cell_type == "code":
-                exec(compile(cell.source, f"{name}.ipynb[cell {index}]", "exec"), namespace)  # noqa: S102
+                source = _remove_ipython_magics(cell.source)
+                exec(compile(source, f"{name}.ipynb[cell {index}]", "exec"), namespace)  # noqa: S102
     plt.close("all")
     return namespace
 

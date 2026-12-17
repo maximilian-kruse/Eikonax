@@ -168,7 +168,9 @@ class Solver(eqx.Module):
 
         Raises:
             ValueError: Checks that tensor field and initial sites are compatible with the mesh,
-                and that the tensor field is finite and positive definite.
+                and that the tensor field is finite and positive definite on the tangent planes of
+                the simplices (for a surface mesh embedded in 3D the metric has no component
+                along the surface normal, so it only needs to be positive definite on the plane).
 
         Warns:
             ConvergenceWarning: If a loop with a tolerance reaches its maximum number of
@@ -197,9 +199,12 @@ class Solver(eqx.Module):
             raise ValueError("Initial site indices need to be in the range [0, num_vertices-1].")
 
         tensor_field = jnp.asarray(tensor_field, dtype=jnp.float32)
-        # The metric needs to be positive definite. Eigenvalues are sorted ascending, and the
-        # comparison is False for NaN, which would otherwise spread silently through the solution.
-        is_positive_definite = jnp.linalg.eigvalsh(tensor_field)[:, 0] > 0
+        # The metric needs to be positive definite on the tangent plane of its simplex, which is all
+        # the update stencil evaluates. Eigenvalues are sorted ascending, and the comparison is
+        # False for NaN, which would otherwise spread silently through the solution.
+        bases = self.mesh_data.tangent_plane_bases
+        restricted_tensor_field = jnp.einsum("nda,nde,neb->nab", bases, tensor_field, bases)
+        is_positive_definite = jnp.linalg.eigvalsh(restricted_tensor_field)[:, 0] > 0
         if not is_positive_definite.all():
             invalid_inds = jnp.flatnonzero(~is_positive_definite)
             raise ValueError(

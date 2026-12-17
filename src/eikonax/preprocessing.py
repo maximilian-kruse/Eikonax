@@ -38,6 +38,9 @@ class MeshData(eqx.Module):
             vertex, the two other vertices of the triangle, and the triangle index. The dimension
             of this array is `(num_incidences, 4)`, with three incidences per triangle. Rows are
             sorted by the (first) vertex index.
+        tangent_plane_bases (jax.Array): Orthonormal basis of the plane of every simplex, spanned
+            by its edge vectors. The dimension of this array is `(num_simplices, dim, 2)`. The
+            update stencil only evaluates the metric on this plane.
         num_vertices (int): Number of vertices in the mesh.
         num_simplices (int): Number of simplices in the mesh.
     """
@@ -45,6 +48,7 @@ class MeshData(eqx.Module):
     vertices: jax.Array
     simplices: jax.Array
     adjacency_data: jax.Array
+    tangent_plane_bases: jax.Array
     num_vertices: int
     num_simplices: int
 
@@ -53,7 +57,7 @@ class MeshData(eqx.Module):
         vertices: jtFloat[jax.Array | npt.NDArray, "num_vertices dim"],
         simplices: jtInt[jax.Array | npt.NDArray, "num_simplices 3"],
     ) -> None:
-        """Compute adjacency data and convert to JAX arrays.
+        """Compute adjacency data and tangent plane bases and convert to JAX arrays.
 
         Args:
             vertices (jax.Array | npt.NDArray): Vertex coordinates
@@ -64,6 +68,9 @@ class MeshData(eqx.Module):
         self.adjacency_data = get_adjacency_data(simplices, self.num_vertices)
         self.vertices = jnp.array(vertices, dtype=jnp.float32)
         self.simplices = jnp.array(simplices, dtype=jnp.int32)
+        self.tangent_plane_bases = jnp.array(
+            get_tangent_plane_bases(np.asarray(vertices), np.asarray(simplices)), dtype=jnp.float32
+        )
 
 
 class InitialSites(eqx.Module):
@@ -103,6 +110,30 @@ class InitialSites(eqx.Module):
             raise ValueError("At least one initial site is required.")
         if np.unique(np.asarray(self.inds)).size != self.inds.size:
             raise ValueError("Initial site indices need to be unique.")
+
+
+# ==================================================================================================
+def get_tangent_plane_bases(
+    vertices: jtFloat[npt.NDArray, "num_vertices dim"],
+    simplices: jtInt[npt.NDArray, "num_simplices 3"],
+) -> jtFloat[npt.NDArray, "num_simplices dim 2"]:
+    """Orthonormal basis of the plane of every triangle, in double precision.
+
+    The basis is the Q factor of the QR decomposition of the two edge vectors at the first vertex.
+    It is orthonormal, so quantities restricted to it do not depend on the shape of the triangle.
+
+    Args:
+        vertices (npt.NDArray): Vertex coordinates
+        simplices (npt.NDArray): Vertex indices of all triangles
+
+    Returns:
+        npt.NDArray: The two basis vectors of every triangle as columns.
+    """
+    corners = np.asarray(vertices, dtype=np.float64)[simplices]
+    edge_matrices = np.stack(
+        [corners[:, 1] - corners[:, 0], corners[:, 2] - corners[:, 0]], axis=-1
+    )
+    return np.linalg.qr(edge_matrices)[0]
 
 
 # ==================================================================================================

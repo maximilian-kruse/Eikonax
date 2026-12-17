@@ -92,3 +92,27 @@ def test_one_shot_iterators_are_rejected_by_the_type_check():
         preprocessing.InitialSites(inds=iter((3, 5)), values=(0.0, 0.1))
     with pytest.raises(BeartypeCallHintViolation):
         preprocessing.create_test_mesh(iter((0, 1)), (0, 1), 3, 3)
+
+
+def test_tangent_plane_bases_are_orthonormal_span_the_edges_and_exclude_the_normal():
+    vertices = np.array([[0.0, 0, 0], [1, 0, 1], [1, 1e-4, 1 + 1e-4], [0, 1, 1]])
+    simplices = np.array([[0, 1, 2], [0, 2, 3]])
+
+    bases = preprocessing.get_tangent_plane_bases(vertices, simplices)
+
+    corners = vertices[simplices]
+    edges = np.stack([corners[:, 1] - corners[:, 0], corners[:, 2] - corners[:, 0]], axis=-1)
+    normals = np.cross(edges[..., 0], edges[..., 1])
+    normals /= np.linalg.norm(normals, axis=-1, keepdims=True)
+    np.testing.assert_allclose(
+        np.swapaxes(bases, 1, 2) @ bases, np.broadcast_to(np.eye(2), (2, 2, 2)), atol=1e-12
+    )
+    np.testing.assert_allclose(bases @ (np.swapaxes(bases, 1, 2) @ edges), edges, atol=1e-12)
+    # The cross product of the nearly parallel edges of the needle loses precision itself.
+    np.testing.assert_allclose(np.einsum("nd,nda->na", normals, bases), 0.0, atol=1e-9)
+
+
+def test_mesh_data_holds_tangent_plane_bases(mesh_small):
+    vertices, simplices, _ = mesh_small
+    mesh_data = preprocessing.MeshData(vertices=vertices, simplices=simplices)
+    assert mesh_data.tangent_plane_bases.shape == (simplices.shape[0], vertices.shape[1], 2)
